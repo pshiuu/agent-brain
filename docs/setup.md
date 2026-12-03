@@ -1,10 +1,11 @@
 # Setup
 
-Installing a brain on a Mac, what it puts where, sandboxes with or without sbx, and the upkeep: templates and disk space.
+Installing a brain on a Mac, on Linux or on Windows (WSL2), what it puts where, sandboxes with or without sbx, and the upkeep: templates and disk space.
 
 ## Installing
 
-On a Mac with Docker Desktop, from the repo:
+On a Mac with Docker Desktop — or on Linux or Windows, [below](#linux-and-windows-wsl2) —
+from the repo:
 
 ```bash
 ./install.sh              # safe to run again; ./install.sh --uninstall stops it all
@@ -20,6 +21,37 @@ Only the cockpit is a container. `bin/brain` stays on the Mac: it drives `sbx`, 
 starts the sandboxes, and opens Terminal windows, and neither works from inside one.
 `brain` works on the repo it lives in (or `$BRAIN`), so a second brain on the same Mac
 gets its own watcher, its own cockpit and its own port.
+
+### Linux and Windows (WSL2)
+
+The same `./install.sh`, the same commands, the same cockpit. On Windows the brain runs
+inside WSL2, which makes it the Linux case: `wsl --install` once, then everything below
+happens in that Linux shell, with the repo and your projects in the Linux home (`~`),
+never on a Windows drive (`/mnt/c/…`: file watching and permissions do not work there,
+and `install.sh` refuses it).
+
+It needs `git`, `curl`, `tmux`, `openssl` and Docker with the compose plugin — Docker
+Engine on Linux; under WSL either Docker Desktop on Windows with *WSL integration* turned
+on for your distro, or Docker Engine inside WSL. Run it as yourself, not as root.
+
+What is different from a Mac, and only because the system is:
+
+| | macOS | Linux, WSL |
+|---|---|---|
+| `brain watch` kept running | launchd login item | systemd user service (`systemctl --user status com.agent-brain.watch.<folder>`), started with the machine when `loginctl enable-linger` is allowed |
+| a run's window | Terminal, or cmux | a window in the tmux session `brain`: `tmux attach -t brain`. It closes when the run succeeded and stays, as a shell, when it failed |
+| sandboxes | sbx, or the Docker driver | the Docker driver (sbx when you installed it yourself and chose `--sandbox sbx`) |
+| the agent's files | Docker Desktop makes them yours | the agent in the sandbox is given your user id when its image is built, and the cockpit and the egress proxy run as you |
+
+- **WSL without systemd.** `systemctl --user` needs `systemd=true` under `[boot]` in
+  `/etc/wsl.conf` (then `wsl --shutdown` in Windows, once). Without it `brain watch install`
+  starts the watcher in tmux instead, and says so: it is then gone after a restart, until
+  you run `brain watch install` again.
+- **A talk needs you in tmux.** A run needs no one, so its window can stay unseen; an idea
+  session or a draft is a conversation, and it is waiting in `tmux attach -t brain`.
+- **A server others can reach.** With no Docker Desktop there is no VM between the
+  sandboxes and the machine: they share its kernel. Install gVisor and
+  `brain config set BRAIN_DOCKER_RUNTIME runsc` to get that boundary back.
 
 By hand, the same thing:
 

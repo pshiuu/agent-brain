@@ -5,6 +5,9 @@
 services:
   cockpit:
     build: ./ui
+    # Off the Mac a bind mount keeps real owners, so the cockpit writes the brain as you:
+    # install.sh puts your ids in .env there. Unset (a Mac), it is root as the image has it.
+    user: "${BRAIN_UID:-0}:${BRAIN_GID:-0}"
     # Loopback only. The cockpit has read-write access to the whole brain and no auth.
     ports: ["127.0.0.1:${COCKPIT_PORT:-7777}:7777"]
     environment:

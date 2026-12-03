@@ -2273,7 +2273,7 @@ function setting (key, dflt) {
  *  way of memory/.settings-request, which brain watch (settings_request in bin/brain, the
  *  same keys) writes. Nothing that is a command or a path: the cockpit has no login. */
 export const SETTINGS = [
-  { key: 'BRAIN_TERMINAL', label: 'Terminal', hint: 'What a run opens in on the Mac. cmux has to let the helper in: start brain watch inside cmux, or open its socketControlMode. If it does not answer, Terminal is used.', options: ['terminal', 'cmux'], dflt: 'terminal' },
+  { key: 'BRAIN_TERMINAL', label: 'Terminal', hint: 'What a run opens in. On a Mac: Terminal, or a cmux workspace (cmux has to let the helper in: start brain watch inside cmux, or open its socketControlMode). On Linux and WSL it is always tmux, whatever is chosen: tmux attach -t brain shows the runs.', options: ['terminal', 'cmux', 'tmux'], dflt: 'terminal' },
   { key: 'BRAIN_MAX_PARALLEL', label: 'Runs at once', hint: 'How many projects and ideas run side by side; the rest wait. 0 is no limit.', dflt: '3' },
   { key: 'BRAIN_PHASE_TIMEOUT', label: 'Phase timeout', hint: 'Seconds a phase may run without writing its handoff. 0 is off.', dflt: '0' },
   { key: 'BRAIN_MAX_RUNS', label: 'Runs per brain auto', hint: 'Agent runs one brain auto may take, as a backstop. 0 is off.', dflt: '50' },

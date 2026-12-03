@@ -104,11 +104,28 @@ for pair in "with-agent|open codex gpt-5.5 high|open codex gpt-5.5 high" "with-j
   is "$(cat "$P/$n/.idea-request")" "${rest#*|}" "the first talk's agent is passed on, and only as plain words ($n)"
   rm -rf "$P/$n" "$MEM/.new/$n"
 done
-printf 'BRAIN_TERMINAL=cmux\nBRAIN_MAX_PARALLEL=5\nBRAIN_NOTIFY=rm -rf /\nBRAIN_TERMINAL=$(id)\n' > "$MEM/.settings-request"
+printf 'BRAIN_TERMINAL=tmux\nBRAIN_TERMINAL=cmux\nBRAIN_MAX_PARALLEL=5\nBRAIN_NOTIFY=rm -rf /\nBRAIN_TERMINAL=$(id)\n' > "$MEM/.settings-request"
 ( info() { :; }; settings_request "$MEM/.settings-request"; echo "$MAX_PARALLEL" > "$T/par" ); rm "$MEM/.settings-request"
 is "$(setting BRAIN_TERMINAL x) $(setting BRAIN_MAX_PARALLEL x) $(cat "$T/par")" "cmux 5 5" "the Settings page sets what it may, and the watcher's own cap follows"
 is "$(setting BRAIN_NOTIFY none)" "none" "and never a command"
 rm -f "$SYS/brain.local.conf"
+# Off the Mac: a run's window is tmux's, and the watcher is a systemd user service. The
+# system's own commands are functions here, so this says the same on every system.
+( uname() { echo Linux; }; info() { :; }; tmux() { [ "$1" = has-session ] && return 1; printf '%s\n' "$@" > "$T/tmux"; }
+  terminal "$T/a dir" "brain run"; cp "$T/tmux" "$T/tmux1"
+  BRAIN_TERMINAL=terminal terminal "$T" "brain auto"; cp "$T/tmux" "$T/tmux2"
+  HOME="$T/home" XDG_CONFIG_HOME="" PATH="/a b:/100%/bin:$PATH"
+  systemctl() { echo "$*" >> "$T/systemctl"; }; loginctl() { :; }; watch_install; cp "$(watch_unit "$(watch_label)")" "$T/unit"
+  watch_uninstall; [ -e "$(watch_unit "$(watch_label)")" ] || echo gone > "$T/uninstalled" ) 2>/dev/null
+has "$(cat "$T/tmux1")" "new-session" "off the Mac a run opens in tmux, in a session made for it"
+has "$(cat "$T/tmux1")" "cd $(printf %q "$T/a dir") && brain run && exit; exec" "the window closes on success and stays a shell on failure"
+has "$(cat "$T/tmux2")" "brain auto" "and Terminal, which is not there, is never tried"
+has "$(cat "$T/unit")" "ExecStart=\"$BRAIN/bin/brain\" watch" "its unit starts this brain's watcher"
+has "$(cat "$T/unit")" '"PATH=/a b:/100%%/bin:' "with your PATH, a space or a percent sign in it and all"
+has "$(cat "$T/unit")" "KillMode=process" "and restarting it leaves the runs in tmux alone"
+has "$(cat "$T/systemctl")" "enable -q $(watch_label).service" "the watcher is a systemd user service there"
+has "$(cat "$T/systemctl")" "disable -q --now $(watch_label).service" "which uninstall stops"
+yes "and removes" test -f "$T/uninstalled"
 LAUNCHED=""; terminal() { LAUNCHED="$2"; }; MAX_PARALLEL=0; info() { :; }
 idea_watch
 is "$LAUNCHED" "brain idea open fresh-one" "the watcher opens the session in a Terminal"

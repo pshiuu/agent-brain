@@ -3,7 +3,7 @@
 .playwright-mcp/
 .drafts/
 .runs/
-# install.sh's settings for docker compose: this Mac's paths and the cockpit's port.
+# install.sh's settings for docker compose: this machine's paths and the cockpit's port.
 .env
 
 # memory/ is a git repo of its own: what this brain learned, its clients, its proposals.

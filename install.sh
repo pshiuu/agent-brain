@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# One-time setup of this brain on a Mac. Safe to run again: each step checks first.
+# One-time setup of this brain on macOS or Linux — and on Windows inside WSL2, which is
+# Linux (docs/setup.md, "Linux and Windows"). Safe to run again: each step checks first.
 #
 #   ./install.sh              check what it needs, build the sandbox templates, start
 #                             `brain watch` at login and the cockpit in Docker, open it.
@@ -10,9 +11,10 @@
 #   ./install.sh --sandbox sbx|docker --agents claude,codex   the answers, for a script
 #   ./install.sh --uninstall  stop the watcher and the cockpit; every file stays
 #
-# What runs where: the cockpit is a container (Docker Desktop restarts it). The engine,
-# bin/brain, stays on the Mac — it drives sbx and opens Terminal windows, which nothing
-# inside a container can do — and launchd keeps `brain watch` running.
+# What runs where: the cockpit is a container (Docker restarts it). The engine, bin/brain,
+# stays on the host — it drives the sandboxes and opens the runs' windows, which nothing
+# inside a container can do — and launchd (macOS) or systemd (Linux) keeps `brain watch`
+# running. The windows are Terminal's on a Mac and tmux's everywhere else.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -21,7 +23,10 @@ stop() { printf '✗ %s\n' "$*" >&2; exit 1; }
 ask() { [ -t 0 ] || return 1; local a; read -r -p "$1 [y/N] " a; [[ "$a" =~ ^[Yy] ]]; }
 dc() { docker compose --project-directory "$REPO" "$@"; }
 env_get() { [ -f "$REPO/.env" ] && sed -n "s/^$1=//p" "$REPO/.env" | tail -1 || true; }
-in_use() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
+in_use() { # port -> does something on this machine listen there
+  if command -v lsof >/dev/null; then lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+  else (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; fi
+}
 brain() { BRAIN="$REPO" DEV_DIR="$DEV_DIR" "$REPO/bin/brain" "$@"; }
 
 choose="" want_sandbox="" want_agents=""
@@ -44,14 +49,35 @@ if [ -n "${uninstall:-}" ]; then
 fi
 
 # ---- what it needs ------------------------------------------------------------------
-[ "$(uname -s)" = Darwin ] || stop "this brain runs on macOS: brain watch opens Terminal windows and launchd keeps it running"
-command -v git >/dev/null || stop "git is missing. Install it with: xcode-select --install"
-command -v docker >/dev/null || stop "Docker Desktop is missing. Install it from https://www.docker.com/products/docker-desktop/ and open it once."
-if ! docker info >/dev/null 2>&1; then
-  say "starting Docker Desktop"
-  open -a Docker 2>/dev/null || true
-  for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 2; done
-  docker info >/dev/null 2>&1 || stop "Docker Desktop did not come up. Start it, then run ./install.sh again."
+os="$(uname -s)"; wsl=""
+case "$os" in
+  Darwin) ;;
+  Linux) grep -qi microsoft /proc/version 2>/dev/null && wsl=1 ;;
+  *) stop "on Windows the brain runs inside WSL2: install it (wsl --install), clone this repo inside the Linux home there, and run ./install.sh in that shell" ;;
+esac
+if [ "$os" = Darwin ]; then
+  command -v git >/dev/null || stop "git is missing. Install it with: xcode-select --install"
+  command -v docker >/dev/null || stop "Docker Desktop is missing. Install it from https://www.docker.com/products/docker-desktop/ and open it once."
+  if ! docker info >/dev/null 2>&1; then
+    say "starting Docker Desktop"
+    open -a Docker 2>/dev/null || true
+    for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 2; done
+    docker info >/dev/null 2>&1 || stop "Docker Desktop did not come up. Start it, then run ./install.sh again."
+  fi
+else
+  # The sandbox's agent writes memory/ and your project as a user of its own number, made
+  # yours when the images are built. Root's files it could not write at all.
+  [ "$(id -u)" != 0 ] || stop "run this as yourself, not as root: the agents work in your files as you"
+  for c in git curl tmux openssl; do command -v "$c" >/dev/null || stop "$c is missing. Install it with your package manager (Debian, Ubuntu: sudo apt install $c)"; done
+  if [ -n "$wsl" ]; then
+    case "$REPO" in /mnt/*) stop "this brain is on a Windows drive ($REPO): file watching and permissions do not work there. Clone it inside the Linux home (cd ~) and run ./install.sh from that copy" ;; esac
+    command -v docker >/dev/null || stop "docker is missing. Install Docker Desktop on Windows and turn on Settings → Resources → WSL integration for this distro — or install Docker Engine inside WSL"
+    docker info >/dev/null 2>&1 || stop "Docker does not answer. Start Docker Desktop on Windows (with WSL integration on for this distro), then run ./install.sh again"
+  else
+    command -v docker >/dev/null || stop "docker is missing. Install Docker Engine: https://docs.docker.com/engine/install/"
+    docker info >/dev/null 2>&1 || stop "Docker does not answer. Start it (sudo systemctl start docker) and make sure you may use it (sudo usermod -aG docker $(id -un), then log in again), then run ./install.sh again"
+  fi
+  docker compose version >/dev/null 2>&1 || stop "docker compose is missing. Install the compose plugin (Debian, Ubuntu: sudo apt install docker-compose-plugin)"
 fi
 # ---- your choices: how sandboxes run, which agents --------------------------------
 # Asked the first time (or with --choose) and kept in system/brain.local.conf.
@@ -65,10 +91,13 @@ arch="$(uname -m)"
 
 # Sandboxes. sbx gives each sandbox a VM of its own and needs Apple silicon; the Docker
 # driver (bin/sbx-docker) runs them as hardened containers behind an egress proxy, on any
-# Mac (docs/setup.md, "Sandboxes without sbx").
+# Mac and on Linux and WSL (docs/setup.md, "Sandboxes without sbx").
 sandbox="$want_sandbox"
 if [ -z "$sandbox" ] && { [ -n "$first" ] || [ -n "$choose" ]; }; then
-  if [ "$arch" != arm64 ]; then
+  if [ "$os" != Darwin ] && ! command -v sbx >/dev/null; then
+    say "sandboxes run on plain Docker, as hardened containers behind an egress proxy"
+    sandbox=docker
+  elif [ "$os" = Darwin ] && [ "$arch" != arm64 ]; then
     say "this is an Intel Mac: sbx does not run here, so sandboxes run on plain Docker"
     sandbox=docker
   elif [ -t 0 ]; then
@@ -87,7 +116,9 @@ if [ -n "$sandbox" ]; then
   brain config set BRAIN_SANDBOX "$sandbox"
 fi
 sandbox="$(brain config get BRAIN_SANDBOX)"; sandbox="${sandbox:-auto}"
-if [ "$sandbox" = sbx ] || { [ "$sandbox" = auto ] && [ "$arch" = arm64 ]; }; then
+if [ "$sandbox" = sbx ] && [ "$os" != Darwin ]; then
+  command -v sbx >/dev/null || stop "sbx is missing. Install it (https://docs.docker.com/ai/sandboxes/) — or run ./install.sh --sandbox docker"
+elif [ "$sandbox" = sbx ] || { [ "$sandbox" = auto ] && [ "$os" = Darwin ] && [ "$arch" = arm64 ]; }; then
   if ! command -v sbx >/dev/null; then
     if command -v brew >/dev/null && { [ "$sandbox" = sbx ] || ask "sbx (Docker Sandboxes, a VM per sandbox) is missing. Install it with Homebrew now? (no: use plain Docker)"; }; then
       brew install --cask sbx
@@ -146,8 +177,10 @@ DEV_DIR=$DEV_DIR
 COCKPIT_PORT=$port
 CODEX_MODELS=$models
 EOF
+# Off the Mac the cockpit writes the brain as you (docker-compose.yml, `user:`).
+[ "$os" = Darwin ] || printf 'BRAIN_UID=%s\nBRAIN_GID=%s\n' "$(id -u)" "$(id -g)" >> "$REPO/.env"
 
-# ---- the engine on the Mac ----------------------------------------------------------
+# ---- the engine on the host ---------------------------------------------------------
 say "sandbox templates, skills and sandbox rules (the first time takes a few minutes)"
 command -v sbx >/dev/null && say "if sbx asks you to sign in: run  sbx login  and then ./install.sh again"
 brain init
@@ -181,28 +214,38 @@ curl -fsS "$url/api/state" >/dev/null 2>&1 || stop "the cockpit did not answer a
 # ---- the terminal command, for whoever administers it -------------------------------
 here="$(type -P brain || true)"   # the PATH only: brain() above is a function
 line="export PATH=\"$REPO/bin:\$PATH\""
-rc="$HOME/.zshrc"; [ "${SHELL##*/}" = bash ] && rc="$HOME/.bash_profile"
+rc="$HOME/.zshrc"
+if [ "${SHELL##*/}" = bash ]; then rc="$HOME/.bashrc"; [ "$os" = Darwin ] && rc="$HOME/.bash_profile"; fi
 if [ "$here" = "$REPO/bin/brain" ] || grep -qxF "$line" "$rc" 2>/dev/null; then :
 elif [ -z "$here" ] || ask "'brain' in your terminal is another brain ($here). Make it this one?"; then
   printf '\n# agent-brain: %s\n%s\n' "$REPO" "$line" >> "$rc"
   say "added $REPO/bin to your PATH in $rc (new terminal windows)"
 fi
 
-open "$url" 2>/dev/null || true
+if [ "$os" = Darwin ]; then open "$url" 2>/dev/null || true
+elif [ -n "$wsl" ]; then explorer.exe "$url" >/dev/null 2>&1 || true
+else xdg-open "$url" >/dev/null 2>&1 || true; fi
+if [ "$os" = Darwin ]; then keeper=launchd; docker_note='Docker Desktop restarts it; keep "start Docker Desktop when you sign in" on'
+else keeper=systemd; docker_note="Docker restarts it"; fi
+first_run="The first run asks to let brain control Terminal — allow it."
+[ "$os" = Darwin ] || first_run="Runs open in tmux, not in a window of their own: tmux attach -t brain"
+# One kernel under every sandbox here, with no Docker Desktop VM in between.
+[ "$os" = Darwin ] || [ -n "$wsl" ] || [ "$(brain config get BRAIN_SANDBOX)" = sbx ] || [ -n "$(brain config get BRAIN_DOCKER_RUNTIME)" ] \
+  || say "on a server others can reach, run the sandboxes under gVisor: install runsc, then brain config set BRAIN_DOCKER_RUNTIME runsc (docs/setup.md)"
 cat <<EOF
 
 ✓ Installed. The cockpit is at $url
 
   Running now, and again after every login:
-    brain watch   starts the runs the cockpit asks for (launchd; log: $REPO/.runs/watch.log)
-    cockpit       Docker Desktop restarts it; keep "start Docker Desktop when you sign in" on
+    brain watch   starts the runs the cockpit asks for ($keeper; log: $REPO/.runs/watch.log)
+    cockpit       $docker_note
 
   Agents: $(brain config get BRAIN_ENGINES)   (more: brain engine add gemini | opencode | …)
   Signing one in, now or later:
     brain secret set anthropic --oauth   your Claude subscription (an API key: leave out --oauth),
     brain secret set openai --oauth      your ChatGPT subscription for Codex,
     brain secret set google              a Gemini API key
-    The first run asks to let brain control Terminal — allow it.
+    $first_run
 
   Optional: an app's keys (DataForSEO for the seo app) — Admin → Apps in the Studio.
 EOF

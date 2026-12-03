@@ -132,9 +132,12 @@ SBXCONF="$SYS/sandbox.conf"
 # `sbx exec` that quietly fails — which is exactly how brain-runlog went missing from
 # every run after the day it was written. So: the human part from VERSION, the part
 # that actually decides from a hash of the templates themselves.
+# shasum is perl's and not on every Linux; sha1sum is the same digest, so the tag is the
+# same on every system.
+sha1() { if command -v shasum >/dev/null 2>&1; then shasum "$@"; else sha1sum "$@"; fi; }
 TPL_VERSION="$(tr -d '[:space:]' < "$BRAIN/templates/VERSION" 2>/dev/null || echo v1)-$(
-  find "$BRAIN/templates" -type f ! -name '.DS_Store' -exec shasum {} \; 2>/dev/null \
-    | awk '{print $1}' | sort | shasum | cut -c1-10
+  find "$BRAIN/templates" -type f ! -name '.DS_Store' | while IFS= read -r _f; do sha1 "$_f"; done 2>/dev/null \
+    | awk '{print $1}' | sort | sha1 | cut -c1-10
 )"
 # The knobs, in precedence order: the environment wins, then system/brain.local.conf (this
 # brain's own, which git ignores), then system/brain.conf (the base's defaults), then the
@@ -175,6 +178,9 @@ if [ "$SANDBOX_DRIVER" = auto ]; then
   if command -v sbx >/dev/null 2>&1; then SANDBOX_DRIVER=sbx; else SANDBOX_DRIVER=docker; fi
 fi
 [ "$SANDBOX_DRIVER" = docker ] && sbx() { "$BRAIN/bin/sbx-docker" "$@"; }
+# The Docker driver's container runtime (runsc: gVisor, a kernel boundary per sandbox on a
+# Linux host with no Docker Desktop VM), from the same places as every other knob.
+export BRAIN_DOCKER_RUNTIME="${BRAIN_DOCKER_RUNTIME:-$(setting BRAIN_DOCKER_RUNTIME "")}"
 RUN_STATUS=""   # set by cmd_run, read by cmd_auto; declared here because set -u is on
 LIMIT_ENGINE="" LIMIT_UNTIL=0   # set by cmd_run when a subscription limit stopped it (RUN_STATUS=limited)
 source "$BRAIN/bin/phase-contract.sh"
@@ -813,16 +819,35 @@ build_engine() { # engine
   fi
   info "building $img ($(engine_label "$engine"))"
   docker build --build-arg BASE="$(engine_base "$engine")" -t "$img" "$BRAIN/templates" || die "could not build $img"
-  [ "$SANDBOX_DRIVER" = docker ] && return 0   # the Docker driver runs it from Docker's own store
+  if [ "$SANDBOX_DRIVER" = docker ]; then      # the Docker driver runs it from Docker's own store
+    [ "$(uname -s)" = Darwin ] || agent_uid "$img" "$(id -u)" || die "could not give the agent in $img your user id"
+    return 0
+  fi
   tar="$(mktemp "${TMPDIR:-/tmp}/brain-$engine.XXXXXX")"
   docker image save "$img" -o "$tar"
   sbx template load "$tar"
   rm -f "$tar"
 }
 
+# Off the Mac a bind mount keeps real owners (Docker Desktop for Mac hides them), so the
+# agent in a Docker-driver sandbox has to be you by number, or it cannot write memory/ and
+# the project and you cannot edit what it wrote. The images make it 1000, the first user of
+# most systems; any other is changed in a layer on top, under the same tag.
+agent_uid() { # image uid
+  local was; was="$(docker run --rm --entrypoint id "$1" -u agent)" || return 1
+  [ "$was" = "$2" ] && return 0
+  info "the agent in $1 becomes user $2, as you are here (it was $was)"
+  docker build -q -t "$1" - >/dev/null <<EOF
+FROM $1
+USER root
+RUN usermod -u $2 agent && find / -xdev -user $was -exec chown -h $2 {} +
+USER agent
+EOF
+}
+
 cmd_init() {
   command -v sbx >/dev/null || die "sbx not found"
-  command -v docker >/dev/null || die "docker not found (building templates needs Docker Desktop, see docs/setup.md)"
+  command -v docker >/dev/null || die "docker not found (building templates needs Docker, see docs/setup.md)"
   [ -n "$(engines_on)" ] || die "no agents chosen — BRAIN_ENGINES in system/brain.local.conf names none of system/engines.conf ($(engines_known | tr '\n' ' '))"
   local engine
   for engine in $(engines_on); do build_engine "$engine"; done
@@ -2964,8 +2989,51 @@ shared_busy() { # project code-dir -> true when another project on that folder h
 # one never replaces the watcher of another brain on the same Mac.
 watch_label() { echo "com.agent-brain.watch.$(basename "$BRAIN" | tr -c 'A-Za-z0-9.\n-' '-')"; }
 
+# Off the Mac the same thing is a systemd user service. KillMode=process: the runs it
+# started live in tmux below it, and restarting the watcher must not end them. Where the
+# user has no systemd (WSL before systemd=true, a container) it runs in tmux until the
+# next restart of the machine.
+watch_unit() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$1.service"; }
+watch_install_linux() { # label
+  local unit win; unit="$(watch_unit "$1")"; win="watch-$(basename "$BRAIN")"
+  tmux kill-window -t "=brain:$win" >/dev/null 2>&1 || true
+  if ! systemctl --user show-environment >/dev/null 2>&1; then
+    tmux_window "$BRAIN" "$win" "BRAIN=$(printf %q "$BRAIN") DEV_DIR=$(printf %q "$DEV") $(printf %q "$BRAIN/bin/brain") watch 2>&1 | tee -a $(printf %q "$BRAIN/.runs/watch.log")" \
+      || die "no systemd for your user and no tmux: start it yourself with: brain watch"
+    info "no systemd for your user here, so brain watch runs in tmux (tmux attach -t brain) and is gone after a restart"
+    info "under WSL: put 'systemd=true' under '[boot]' in /etc/wsl.conf, run 'wsl --shutdown' in Windows, then: brain watch install"
+    return 0
+  fi
+  mkdir -p "$(dirname "$unit")"
+  sed 's/%/%%/g' > "$unit" <<EOF
+[Unit]
+Description=agent-brain: brain watch for $BRAIN
+
+[Service]
+ExecStart="$BRAIN/bin/brain" watch
+Environment="BRAIN=$BRAIN" "DEV_DIR=$DEV" "PATH=$PATH"
+Restart=always
+RestartSec=2
+KillMode=process
+StandardOutput=append:$BRAIN/.runs/watch.log
+StandardError=append:$BRAIN/.runs/watch.log
+
+[Install]
+WantedBy=default.target
+EOF
+  systemctl --user daemon-reload && systemctl --user enable -q "$1.service" && systemctl --user restart "$1.service" \
+    || die "systemctl could not start $unit"
+  # Without this it starts when you log in, not when the machine does.
+  loginctl enable-linger "$(id -un)" >/dev/null 2>&1 \
+    || info "it starts when you log in; to start it with the machine: sudo loginctl enable-linger $(id -un)"
+  info "brain watch now starts with the machine and restarts if it dies — log: $BRAIN/.runs/watch.log"
+  info "its runs open in tmux: tmux attach -t brain"
+}
+
 watch_install() {
   local label; label="$(watch_label)"
+  mkdir -p "$BRAIN/.runs"
+  [ "$(uname -s)" = Darwin ] || { watch_install_linux "$label"; return; }
   local plist="$HOME/Library/LaunchAgents/$label.plist"
   mkdir -p "$HOME/Library/LaunchAgents" "$BRAIN/.runs"
   cat > "$plist" <<EOF
@@ -2998,6 +3066,13 @@ EOF
 
 watch_uninstall() {
   local label; label="$(watch_label)"
+  if [ "$(uname -s)" != Darwin ]; then
+    systemctl --user disable -q --now "$label.service" >/dev/null 2>&1 || true
+    rm -f "$(watch_unit "$label")"; systemctl --user daemon-reload >/dev/null 2>&1 || true
+    tmux kill-window -t "=brain:watch-$(basename "$BRAIN")" >/dev/null 2>&1 || true
+    info "removed the service; brain watch now runs only when you start it"
+    return 0
+  fi
   local plist="$HOME/Library/LaunchAgents/$label.plist"
   launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
   rm -f "$plist"
@@ -3136,6 +3211,12 @@ cmd_watch() {
   done
 }
 
+tmux_window() { # dir name shell-line -> a window in the tmux session `brain`, made if it is not there
+  # The line is one argument to bash, never a string tmux hands to whatever shell is yours.
+  if tmux has-session -t =brain 2>/dev/null; then tmux new-window -t =brain: -n "$2" -c "$1" bash -c "$3"
+  else tmux new-session -d -s brain -n "$2" -c "$1" bash -c "$3"; fi
+}
+
 terminal() { # dir command -> a new Terminal window running it there, closed when it succeeds
   # AppleScript is the only way to hand a command to a new terminal window on macOS.
   # `quoted form of` keeps a path with a space or a quote in it one argument instead
@@ -3154,11 +3235,23 @@ terminal() { # dir command -> a new Terminal window running it there, closed whe
   # Settings page takes effect without restarting the watcher. cmux answers only processes
   # started inside it unless its socketControlMode says otherwise; when it does not answer,
   # the run still gets a window: Terminal's.
-  if [ "${BRAIN_TERMINAL:-$(setting BRAIN_TERMINAL terminal)}" = cmux ]; then
+  # BRAIN_TERMINAL=tmux, and what it is anywhere but a Mac (Linux, WSL): a window in the
+  # tmux session `brain`, which you see with `tmux attach -t brain`. Same contract again:
+  # the window goes when the command succeeded, and becomes a shell with the output still
+  # there when it failed.
+  local t="${BRAIN_TERMINAL:-$(setting BRAIN_TERMINAL "")}" dflt=tmux
+  [ "$(uname -s)" = Darwin ] && dflt=terminal
+  if [ "${t:-$dflt}" = cmux ]; then
     local cmux; cmux="$(command -v cmux || echo /Applications/cmux.app/Contents/Resources/bin/cmux)"
     CMUX_QUIET=1 "$cmux" ping >/dev/null 2>&1 || { open -a cmux 2>/dev/null && sleep 3; }
     if CMUX_QUIET=1 "$cmux" new-workspace --name "$2" --cwd "$1" --command "$line" --focus true >/dev/null 2>&1; then return 0; fi
-    info "cmux did not take the window (not running, or its socket only answers its own terminals: run brain watch inside cmux, or open its socketControlMode) — using Terminal"
+    info "cmux did not take the window (not running, or its socket only answers its own terminals: run brain watch inside cmux, or open its socketControlMode) — using $dflt"
+    t="$dflt"
+  fi
+  if [ "${t:-$dflt}" = tmux ] || [ "$dflt" = tmux ]; then
+    if tmux_window "$1" "$(printf %s "$2" | cut -c1-40)" "$line; exec \"\${SHELL:-bash}\"" 2>/dev/null; then info "opened in tmux — see it with: tmux attach -t brain"
+    else info "could not open a tmux window (is tmux installed?) — run it yourself: cd $1 && $2"; fi
+    return 0
   fi
   wid="$(env -u BRAIN -u DEV_DIR osascript 2>/dev/null <<OSA
 tell application "Terminal"
@@ -3904,7 +3997,7 @@ settings_request() { # file
   local k v
   while IFS='=' read -r k v || [ -n "$k" ]; do
     case "$k" in
-      BRAIN_TERMINAL) [[ "$v" =~ ^(terminal|cmux)$ ]] || k="" ;;
+      BRAIN_TERMINAL) [[ "$v" =~ ^(terminal|cmux|tmux)$ ]] || k="" ;;
       BRAIN_MAX_PARALLEL|BRAIN_PHASE_TIMEOUT|BRAIN_MAX_RUNS|BRAIN_MAX_FIX_LOOPS) [[ "$v" =~ ^[0-9]{1,6}$ ]] || k="" ;;
       *) k="" ;;
     esac

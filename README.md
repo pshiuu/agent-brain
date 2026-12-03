@@ -89,8 +89,12 @@ and `brain watch` on your Mac acts on it.
 
 ## Requirements
 
-- macOS, Apple silicon or Intel (the watcher is a launchd login item; runs open in Terminal)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+- macOS (Apple silicon or Intel), Linux, or Windows with WSL2 — one launcher, the same
+  commands and the same cockpit on all three. What differs is only what the system itself
+  offers: the watcher is a launchd login item on a Mac and a systemd user service on Linux
+  and WSL; a run opens in a Terminal window on a Mac and in a tmux window everywhere else.
+  [Linux and Windows](docs/setup.md#linux-and-windows-wsl2)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), or Docker Engine on Linux
 - [`sbx`](https://docs.docker.com/ai/sandboxes/) on Apple silicon, for a VM per sandbox.
   Without it (on an Intel Mac, say) the sandboxes run as hardened containers behind an
   egress proxy that holds the keys: [the Docker driver](docs/setup.md#sandboxes-without-sbx-the-docker-driver)
