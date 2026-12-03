@@ -25,8 +25,11 @@ RUN npm install -g playwright@${PLAYWRIGHT_VERSION} \
 RUN curl -LsSf https://astral.sh/uv/install.sh -o /tmp/uv.sh \
  && sh /tmp/uv.sh \
  && "$HOME/.local/bin/uv" tool install "graphifyy==${GRAPHIFY_VERSION}"
-# /etc/sandbox-persistent.sh is sourced before every shell in the sandbox
+# /etc/sandbox-persistent.sh is sourced before every shell in the sandbox (it is BASH_ENV).
+# NODE_PATH is worked out here, once, and written as a path: asking npm in that file runs
+# npm before every bash, and an npm that is itself a bash script (mise's wrapper around a
+# project's pinned node) then starts itself until the sandbox has no process left to give.
 RUN printf '%s\n' \
   'export PATH="$HOME/.local/bin:$PATH"' \
-  'export NODE_PATH="$(npm root -g 2>/dev/null)"' \
+  "export NODE_PATH=\"$(npm root -g)\"" \
   >> /etc/sandbox-persistent.sh
