@@ -85,41 +85,108 @@ A local web UI on `127.0.0.1`, in two parts on one API:
   record, and an app store.
 
 The cockpit edits files and never runs a host command. Each button stages a request file,
-and `brain watch` on your Mac acts on it.
+and `brain watch` on your machine acts on it.
 
 ## Requirements
 
-- macOS (Apple silicon or Intel), Linux, or Windows with WSL2 — one launcher, the same
-  commands and the same cockpit on all three. What differs is only what the system itself
-  offers: the watcher is a launchd login item on a Mac and a systemd user service on Linux
-  and WSL; a run opens in a Terminal window on a Mac and in a tmux window everywhere else.
-  [Linux and Windows](docs/setup.md#linux-and-windows-wsl2)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/), or Docker Engine on Linux
-- [`sbx`](https://docs.docker.com/ai/sandboxes/) on Apple silicon, for a VM per sandbox.
-  Without it (on an Intel Mac, say) the sandboxes run as hardened containers behind an
-  egress proxy that holds the keys: [the Docker driver](docs/setup.md#sandboxes-without-sbx-the-docker-driver)
+The brain runs on **macOS**, **Linux** and **Windows** (inside WSL2), with one launcher,
+the same commands and the same cockpit on all three.
+
+- Docker: [Docker Desktop](https://www.docker.com/products/docker-desktop/) on macOS and
+  Windows, [Docker Engine](https://docs.docker.com/engine/install/) with the compose
+  plugin on Linux
+- git — and on Linux and WSL also `curl`, `tmux` and `openssl`
 - One or more agents, chosen at install: Claude Code (API key or Pro/Max subscription),
   Codex (API key or ChatGPT subscription), Gemini CLI, OpenCode. Add one later with
   `brain engine add <name>`
-- git. Node is only needed to run the cockpit outside Docker or to run its tests.
+- Optional, on an Apple-silicon Mac: [`sbx`](https://docs.docker.com/ai/sandboxes/), for
+  a VM per sandbox. Everywhere else, and without it, the sandboxes run as hardened
+  containers behind an egress proxy that holds the keys:
+  [the Docker driver](docs/setup.md#sandboxes-without-sbx-the-docker-driver)
 
-## Quickstart
+Node is only needed to run the cockpit outside Docker or to run its tests.
+
+What differs between the systems is only what each one offers:
+
+| | macOS | Linux, Windows (WSL2) |
+|---|---|---|
+| `brain watch` kept running | a launchd login item | a systemd user service |
+| where a run opens | a Terminal window (or cmux) | a tmux window: `tmux attach -t brain` |
+| sandboxes | `sbx`, or the Docker driver | the Docker driver |
+
+## Getting started
+
+Pick your system for the first step; from [Install](#2-install) on it is the same
+everywhere.
+
+### 1. Prepare your system
+
+**macOS**
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and open it once.
+2. git comes with the command line tools: `xcode-select --install`.
+
+**Linux**
+
+1. Install [Docker Engine](https://docs.docker.com/engine/install/) and let your user
+   use it:
+   ```bash
+   sudo usermod -aG docker "$USER"      # then log out and in again
+   ```
+2. Install the rest (Debian and Ubuntu shown; use your own package manager):
+   ```bash
+   sudo apt install git curl tmux openssl docker-compose-plugin
+   ```
+
+Work as yourself, not as root: the agents write your files as you.
+
+**Windows**
+
+The brain runs inside WSL2, which is Linux. Nothing is installed on the Windows side
+except WSL and Docker.
+
+1. In PowerShell, as administrator: `wsl --install`, then restart. This gives you an
+   Ubuntu shell; everything below happens in it.
+2. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and turn on
+   **Settings → Resources → WSL integration** for your distro.
+3. In the Ubuntu shell:
+   ```bash
+   sudo apt update && sudo apt install git curl tmux openssl
+   ```
+
+Keep the brain and your projects in the Linux home (`~`), never on a Windows drive
+(`/mnt/c/…`): file watching and permissions do not work there, and `install.sh` refuses it.
+
+### 2. Install
 
 ```bash
 git clone https://github.com/pshiuu/agent-brain.git ~/agent-brain
 cd ~/agent-brain && ./install.sh     # asks a few questions; safe to run again
 ```
 
-`install.sh` asks how sandboxes should run (`sbx`, or plain Docker on an Intel Mac) and
-which agents you use, builds a sandbox image for each, offers to sign them in, starts the
-cockpit and `brain watch`, opens the cockpit, and offers to put `brain` on your PATH.
+`install.sh` checks what is missing and says how to get it, asks which agents you use
+(and, on an Apple-silicon Mac, whether sandboxes run on `sbx` or plain Docker), builds a
+sandbox image for each agent, offers to sign them in, starts the cockpit and
+`brain watch`, opens the cockpit in your browser, and offers to put `brain` on your PATH.
+Open a new terminal afterwards so `brain` is found.
+
+The cockpit is at `http://127.0.0.1:7777` (the next free port if that one is taken;
+`install.sh` prints it). To sign an agent in later:
+
+```bash
+brain secret set anthropic --oauth   # a Claude subscription; without --oauth, an API key
+brain secret set openai --oauth      # a ChatGPT subscription for Codex
+brain secret set google              # a Gemini API key
+```
+
+### 3. Run your first project
 
 A fresh brain has no playbooks. Get some from an app, or write your own:
 
 ```bash
 brain app install <app>              # or Admin → Apps in the cockpit
 brain new                            # pick a playbook, name the project, fill in the brief
-brain auto
+brain auto                           # run its phases; it waits where you have to decide
 ```
 
 ```bash
@@ -127,6 +194,32 @@ brain playbook new                   # name the phases yourself, or let an agent
 brain role new                       # each role it names: who runs it and what it is told
 brain playbook check <name>
 ```
+
+Or do all of it from the cockpit: its Run button starts the same runs through
+`brain watch`.
+
+### Where a run shows up
+
+- **macOS:** each run opens a Terminal window. The first one asks to let `brain` control
+  Terminal; allow it.
+- **Linux and Windows:** each run is a window in the tmux session `brain`. See them with
+  `tmux attach -t brain` (leave with `Ctrl-b d`). A run needs nobody watching, but an
+  idea session or a playbook draft is a conversation, and it waits for you there.
+
+A window closes when its run succeeded and stays open, with the output, when it failed.
+
+### If something is off
+
+- **Windows, "no systemd for your user":** put `systemd=true` under `[boot]` in
+  `/etc/wsl.conf`, run `wsl --shutdown` in PowerShell, open Ubuntu again and run
+  `brain watch install`. Until then the watcher runs in tmux and is gone after a restart.
+- **Linux, "Docker does not answer":** `sudo systemctl start docker`, and check you are in
+  the `docker` group (`groups`).
+- **A Linux server others can reach:** the sandboxes share the machine's kernel there.
+  Install gVisor and `brain config set BRAIN_DOCKER_RUNTIME runsc`.
+- **Stop everything:** `./install.sh --uninstall`. Every file stays.
+
+More on each: [Setup](docs/setup.md).
 
 ## Concepts
 
@@ -156,7 +249,7 @@ Writing an app: [`system/skills/app-format/SKILL.md`](system/skills/app-format/S
 ## Layout
 
 ```
-bin/brain          the launcher; runs on your Mac and drives sbx
+bin/brain          the launcher; runs on your machine and drives the sandboxes
 system/            the instructions, mounted read-only into every sandbox
   BRAIN.md         the operating manual every agent reads first
   roles.conf       role → engine, model, effort
@@ -173,7 +266,7 @@ examples/memory/   what a new brain's memory starts from
 
 | | |
 |---|---|
-| [Setup](docs/setup.md) | install, skills, MCP servers and network rules, sandboxes without sbx, templates, disk space |
+| [Setup](docs/setup.md) | install on macOS, Linux and Windows, skills, MCP servers and network rules, sandboxes without sbx, templates, disk space |
 | [Commands](docs/commands.md) | daily use, and every command with its flags |
 | [Playbooks and roles](docs/playbooks.md) | writing them, review loops, human gates, phase contracts |
 | [Running phases](docs/running.md) | dev servers, the two engines, how a role reaches the agent, running unattended |
