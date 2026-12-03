@@ -69,6 +69,22 @@ cmd_idea open "$N" >/dev/null 2>&1
 has "$(cat "$T/launched")" "claude|idea-partner||" "thinking after a build is a new conversation"
 rm "$P/$N/plan.md"
 
+section "an idea may bring its own pair of roles"
+printf 'crm-partner  claude  opus  high\ncrm-builder  claude  opus  medium\n' >> "$SYS/roles.conf"
+printf '# Role: crm-partner\n' > "$SYS/roles/crm-partner.md"; printf '# Role: crm-builder\n' > "$SYS/roles/crm-builder.md"
+has "$( (idea_new "a crm" --roles crm-partner nobody) 2>&1 )" "no role 'nobody'" "a role this brain does not have is refused"
+no "and nothing is written down" test -e "$P/a-crm"
+idea_new "a crm" --roles crm-partner crm-builder >/dev/null
+cmd_idea open a-crm >/dev/null 2>&1
+has "$(cat "$T/launched")" "claude|crm-partner|" "it thinks with its own role"
+printf '# Plan\n' > "$P/a-crm/plan.md"
+cmd_idea build a-crm >/dev/null 2>&1
+has "$(cat "$T/launched")" "claude|crm-builder|" "and builds with its own"
+rm "$SYS/roles/crm-builder.md"
+has "$(cmd_idea build a-crm 2>&1)" "not installed any more" "a role that is gone is said"
+has "$(cat "$T/launched")" "claude|idea-builder|" "and the base's does the work"
+rm -rf "$P/a-crm" "$DEV/ideas/a-crm"
+
 has "$( (cmd_idea fm2) 2>&1 )" "no idea 'fm2'" "one word that names no idea creates nothing"
 no "and nothing was created" test -e "$P/fm2"
 cmd_idea "a sampler for the op-1" >/dev/null 2>&1

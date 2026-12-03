@@ -254,3 +254,16 @@ refused by every cockpit read). The app's `<name>_watch` checks it, keeps it whe
 keeps keys (the macOS Keychain, say), deletes the file and writes only
 `{site, connected, message}` to `memory/apps/<app>/<name>-connection.json`, which Admin
 shows. The pair is never copied to project memory, settings, logs or a response.
+
+
+## An idea with the app's roles
+
+An app that wants the base's idea lane for its own field — talk, research, a plan, a free
+build, the idea's page in the Studio — brings two roles and has its host code start the
+idea with them: `"$BRAIN/bin/brain" idea new "<text>" --name <n> --dir <path> --roles
+<think-role> <build-role>`. The project stays `KIND=idea`, the base's: its `project.env`
+gains `THINK_ROLE` and `BUILD_ROLE`, `brain idea <n>` and `brain idea build <n>` run those
+roles, and `state.ideas[]` carries them as `thinkRole` and `buildRole` so the app's pages
+can tell its ideas from the rest. Write each role as an addition to the base's
+(`roles/idea-partner.md`, `roles/idea-builder.md`), which it tells the agent to read
+first. When the app is removed, the idea carries on with the base's pair.

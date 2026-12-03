@@ -786,8 +786,8 @@ function ideasView () {
    two are different roles, so they can be different models; the choice here is for this
    one session and is remembered in this browser. */
 const IDEA_AGENT = 'brain-idea-agent'
-function ideaAgentPicker (last) { // -> { nodes, value(): { engine, model, effort }, remembered in this browser }
-  const role = S.roles.find(r => r.role === 'idea-partner') || {}
+function ideaAgentPicker (last, thinkRole = 'idea-partner') { // -> { nodes, value(): { engine, model, effort }, remembered in this browser }
+  const role = S.roles.find(r => r.role === thinkRole) || {}
   const engines = S.engines.filter(e => e.on)
   let saved = {}; try { saved = JSON.parse(localStorage.getItem(IDEA_AGENT) || '{}') } catch {}
   const sel = (label, opts, value) => {
@@ -816,7 +816,7 @@ function ideaAgentPicker (last) { // -> { nodes, value(): { engine, model, effor
   } }
 }
 function ideaWorkCard (i) {
-  const agent = ideaAgentPicker(i.last)
+  const agent = ideaAgentPicker(i.last, i.thinkRole)
   const busy = !!(i.running || i.opening || i.ending), hasPlan = !!i.plan.trim()
   const talk = btn(hasPlan ? '' : 'primary', 'chat-circle-dots', 'Talk it through'), build = btn(hasPlan ? 'primary' : '', 'hammer', 'Build the plan')
   talk.disabled = busy; build.disabled = busy || !hasPlan

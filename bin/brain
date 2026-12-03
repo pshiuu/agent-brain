@@ -78,6 +78,8 @@
 #                                       started is read first and stays yours (--dir PATH)
 #   brain idea <name> ["what you bring"] [--fresh]
 #                                       carry on where the last session stopped
+#   brain idea new "<text>" --roles T B  the same with two roles of an app instead of the
+#                                       base's pair: T to think with, B to build with
 #   brain idea build <name>             carry out the plan the thinking left (plan.md), with
 #                                       the idea-builder role: another agent or model if
 #                                       you like (--engine, --model). Thinking sessions
@@ -218,7 +220,7 @@ pick() { # question item... -> the chosen item (menu on stderr, answer on stdout
 # anything — and removing the folder removes all of it. A name two roots both define is
 # an error (app_conflicts), never an override. ui/brain.mjs sysRoots is the same rule.
 # sys_roots, in_roots, playbook_dir and app_field live in system/skills/brain-mem/lib.sh.
-BRAIN_VERSION=3
+BRAIN_VERSION=4   # 4: an idea with an app's roles (brain idea new --roles; thinkRole in state.ideas)
 # The views an app's ui/app.json may name for a project tab. ui/brain.mjs APP_VIEWS is the same
 # list (ui/test.mjs checks they agree): the cockpit renders them, the app picks which.
 APP_VIEWS="article design brandkit"
@@ -2569,12 +2571,19 @@ idea_list() {
 }
 
 IDEA_NAME=""
-idea_new() { # "<text>" [--name N] [--dir PATH] -> IDEA_NAME
-  local text="" name="" dir=""
+idea_new() { # "<text>" [--name N] [--dir PATH] [--roles THINK BUILD] -> IDEA_NAME
+  local text="" name="" dir="" think="" build="" r
   while [ $# -gt 0 ]; do
     case "$1" in
       --name) name="$2"; shift 2 ;;
       --dir)  dir="$2"; shift 2 ;;
+      # An app's own pair for this idea (the frappe app's, for an app it plans): who it
+      # thinks with and who builds. Both must exist now; idea_session falls back to the
+      # base's pair the day their app is removed.
+      --roles) think="${2:-}"; build="${3:-}"
+               for r in "$think" "$build"; do
+                 [[ "$r" =~ ^[a-z0-9][a-z0-9-]*$ ]] && [ -f "$(role_file "$r")" ] || die "--roles takes two roles this brain has, the one to think with and the one to build with — no role '$r'"
+               done; shift 3 ;;
       --here) dir="$PWD"; shift ;;
       -*) die "unknown option $1" ;;
       *) text="${text:+$text }$1"; shift ;;
@@ -2597,6 +2606,7 @@ idea_new() { # "<text>" [--name N] [--dir PATH] -> IDEA_NAME
   # folder that was there before (--dir on a repo of yours) never gets one.
   [ -n "$(ls -A "$dir" 2>/dev/null)" ] || echo "$name" > "$dir/.brain-idea"
   printf 'KIND=idea\nPROJECT_DIR=%s\nCREATED=%s\n' "$dir" "$(date +%F)" > "$pdir/project.env"
+  [ -z "$think" ] || printf 'THINK_ROLE=%s\nBUILD_ROLE=%s\n' "$think" "$build" >> "$pdir/project.env"
   {
     printf '# %s\n\n## Idea\n%s\n\n## Stack\n' "$(printf '%s' "$text" | head -1)" "$text"
     printf '<!-- The tools, hardware and languages this idea is about, one word each (stm32, midi,\n     payload). The agent keeps it current: these words are the tags of the knowledge this\n     idea reads and writes. -->\n- \n'
@@ -2631,7 +2641,13 @@ idea_session() { # think|build name [words...] [--engine E] [--model M] [--effor
   done
   idea_load "$name"
   rm -f "$PDIR/.launching"
-  local role=idea-partner; [ "$mode" = think ] || role=idea-builder
+  local role=idea-partner own_role; [ "$mode" = think ] || role=idea-builder
+  # The idea's own pair (idea_new --roles), while the app that brought it is installed.
+  own_role="$(awk -F= -v k="$( [ "$mode" = think ] && echo THINK_ROLE || echo BUILD_ROLE )" '$1 == k { print $2 }' "$PDIR/project.env" | tr -d '"')"
+  if [[ "$own_role" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+    if [ -f "$(role_file "$own_role")" ]; then role="$own_role"
+    else info "this idea's role '$own_role' is not installed any more — carrying on with $role"; fi
+  fi
   [ "$mode" = think ] || [ -s "$PDIR/plan.md" ] || die "'$PROJECT' has no plan yet — think it through first (brain idea $PROJECT): building starts from memory/projects/$PROJECT/plan.md"
   local pid; pid="$(awk '{ print $1; exit }' "$PDIR/.idea-running" 2>/dev/null || true)"
   [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || die "'$PROJECT' is open in another window"

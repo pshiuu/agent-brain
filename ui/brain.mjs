@@ -629,6 +629,8 @@ export function ideas () {
       return {
         name, title: ((read(join(pdir, 'brief.md')) || '').match(/^#\s+(.+)$/m) || [])[1]?.trim() || null,
         hostDir: env.PROJECT_DIR || '', created: env.CREATED || null,
+        // An app's own pair for this idea (brain idea new --roles): the first is who it thinks with.
+        thinkRole: env.THINK_ROLE || 'idea-partner', buildRole: env.BUILD_ROLE || 'idea-builder',
         note: read(join(pdir, 'idea.md')) || '',
         // What a build is handed. Written by a thinking session once the human agreed to it.
         plan: read(join(pdir, 'plan.md')) || '',
