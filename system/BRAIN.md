@@ -166,6 +166,8 @@ the same as no wiki.
     escape it was counted by.
   - `escaped: <phase>` names the earlier phase that should have caught it, when one
     should have. Retro counts these.
+  - With nothing found, and nothing carried over from the round before, the block is
+    the heading and the one line `- none`.
 - The host checks the block after you exit. FAIL needs at least one `OPEN`, PASS needs
   none, and every id the previous summary had `OPEN` must still be listed, in any
   state. A summary that breaks this is not a handoff; it is put back and the review

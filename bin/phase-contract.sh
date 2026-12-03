@@ -113,7 +113,8 @@ defects_has() { [ -f "$1" ] && grep -Eq '^## Defects[[:space:]]*$' "$1"; }
 
 defects_block() { # summary -> the "- " lines of its ## Defects block, verbatim
   [ -f "$1" ] || return 0
-  awk '/^## / { on = ($0 ~ /^## Defects[[:space:]]*$/); next } on && /^- /' "$1"
+  # "- none" is how a clean review says so; it is no defect line.
+  awk '/^## / { on = ($0 ~ /^## Defects[[:space:]]*$/); next } on && /^- / && tolower($0) !~ /^- none\.?[[:space:]]*$/' "$1"
 }
 
 defects_ids() { # summary [state] -> ids, one per line

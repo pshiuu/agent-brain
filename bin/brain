@@ -2905,6 +2905,9 @@ QUEUED=0
 watch_runs() {
   local req dir name want pdir
   QUEUED=0
+  # A launch marker outlives its run unless someone looks: left there, the Studio shows
+  # the project as queued for good, with no button to run it, and its code folder as held.
+  running_projects >/dev/null
   for req in "$MEM"/projects/*/.run-request; do
     [ -f "$req" ] || continue
     dir="$(dirname "$req")"; name="$(basename "$dir")"

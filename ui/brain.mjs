@@ -903,7 +903,7 @@ export function defects (md) {
   let on = false
   for (const l of (md || '').split('\n')) {
     if (l.startsWith('## ')) { on = /^## Defects[ \t]*$/.test(l); continue }
-    if (!on || !l.startsWith('- ')) continue
+    if (!on || !l.startsWith('- ') || /^- none\.?[ \t]*$/i.test(l)) continue // "- none": a clean review
     const f = l.split(/[ \t]+/)
     out.push({ id: f[1] || '', state: f[2] || '', text: f.slice(3).join(' '), escaped: l.match(/escaped: ([a-z0-9-]+)/)?.[1] || null })
   }

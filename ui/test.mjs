@@ -335,6 +335,7 @@ it('approve, reject and the round count are the bytes bin/brain writes', () => {
   assert.equal(b.failRounds(r('phase.log')), 3, 'only host-format FAIL lines are rounds')
   assert.equal(b.openRounds(r('phase.log')), 1, 'the fix limit counts only rounds since the last PASS')
   assert.deepEqual(b.defects(r('summary.md')).map(d => d.state), ['OPEN', 'OPEN', 'OPEN', 'WAIVED', 'VERIFIED'], 'a list under another heading is not a defect')
+  assert.deepEqual(b.defects('## Defects\n- none\n'), [], 'a clean review says none')
 })
 it('approving over open findings closes them on the record — waived, or deferred when ticked', () => {
   rmSync(ph('.fixed'), { force: true })

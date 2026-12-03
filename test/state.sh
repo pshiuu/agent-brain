@@ -166,6 +166,9 @@ w r2 'RESULT: PASS\n## Defects\n- qa.a VERIFIED\n- qa.b WAIVED — human\n'
 holds "every id carried forward" dv qa review "$D/r2" "$D/r1" /dev/null
 denies "dropping the whole block" dv qa review "$D/none" "$D/r1" /dev/null
 w alien 'RESULT: FAIL\n## Defects\n- design.a OPEN\n'
+w clean 'RESULT: PASS\n## Defects\n- none\n'
+holds "a clean review says none" dv qa review "$D/clean" /dev/null /dev/null
+denies "none does not carry a round-1 id" dv qa review "$D/clean" "$D/r1" /dev/null
 denies "an id of another phase" dv qa review "$D/alien" /dev/null /dev/null
 w dup 'RESULT: FAIL\n## Defects\n- qa.a OPEN\n- qa.a OPEN\n'
 denies "one id twice" dv qa review "$D/dup" /dev/null /dev/null
@@ -482,6 +485,8 @@ is "$LAUNCHED" " d" "0 is no cap"
 echo "rm -rf" > "$MEM/projects/a/.run-request"; LAUNCHED=""; watch_runs
 is "$LAUNCHED" "" "only run and auto are commands"
 denies "and the bad request is dropped" test -f "$MEM/projects/a/.run-request"
+touch -t 202001010000 "$MEM/projects/d/.launching"; watch_runs
+denies "a launch marker its run left behind goes with the next tick, request or not" test -f "$MEM/projects/d/.launching"
 echo run > "$MEM/projects/b/.run-request"; LAUNCHED=""; watch_runs
 is "$LAUNCHED" "" "a project with a phase in a sandbox is not started twice"
 denies "and that request is dropped too" test -f "$MEM/projects/b/.run-request"
