@@ -47,7 +47,9 @@ What is different from a Mac, and only because the system is:
   `/etc/wsl.conf` (then `wsl --shutdown` in Windows, once). Without it `brain watch install`
   starts the watcher in tmux instead, and says so: it is then gone after a restart, until
   you run `brain watch install` again.
-- **A talk needs you in tmux.** A run needs no one, so its window can stay unseen; an idea
+- **Seeing a run.** When no terminal is on the tmux session, `brain watch` opens one: a
+  Windows Terminal tab under WSL (a console window without Windows Terminal), your
+  desktop's terminal on Linux. On a server without a desktop nothing opens: an idea
   session or a draft is a conversation, and it is waiting in `tmux attach -t brain`.
 - **A server others can reach.** With no Docker Desktop there is no VM between the
   sandboxes and the machine: they share its kernel. Install gVisor and

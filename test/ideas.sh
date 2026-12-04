@@ -111,14 +111,16 @@ is "$(setting BRAIN_NOTIFY none)" "none" "and never a command"
 rm -f "$SYS/brain.local.conf"
 # Off the Mac: a run's window is tmux's, and the watcher is a systemd user service. The
 # system's own commands are functions here, so this says the same on every system.
-( uname() { echo Linux; }; info() { :; }; tmux() { [ "$1" = has-session ] && return 1; printf '%s\n' "$@" > "$T/tmux"; }
+( uname() { echo Linux; }; info() { :; }; tmux() { [ "$1" = has-session ] && return 1; [ "$1" = list-clients ] && return 0; printf '%s\n' "$@" > "$T/tmux"; }
   terminal "$T/a dir" "brain run"; cp "$T/tmux" "$T/tmux1"
+  wslpath() { printf '%s\n' '\\wsl.localhost\Ubuntu-24.04\'; }; wt.exe() { echo "$*" > "$T/wt"; }; WSL_DISTRO_NAME="" tmux_show; wait
   BRAIN_TERMINAL=terminal terminal "$T" "brain auto"; cp "$T/tmux" "$T/tmux2"
   HOME="$T/home" XDG_CONFIG_HOME="" PATH="/a b:/100%/bin:$PATH"
   systemctl() { echo "$*" >> "$T/systemctl"; }; loginctl() { :; }; watch_install; cp "$(watch_unit "$(watch_label)")" "$T/unit"
   watch_uninstall; [ -e "$(watch_unit "$(watch_label)")" ] || echo gone > "$T/uninstalled" ) 2>/dev/null
 has "$(cat "$T/tmux1")" "new-session" "off the Mac a run opens in tmux, in a session made for it"
 has "$(cat "$T/tmux1")" "cd $(printf %q "$T/a dir") && brain run && exit; exec" "the window closes on success and stays a shell on failure"
+is "$(cat "$T/wt")" "-w 0 new-tab --title brain wsl.exe -d Ubuntu-24.04 -- tmux attach -t brain" "under WSL, with nobody attached, a Windows Terminal tab opens on the session"
 has "$(cat "$T/tmux2")" "brain auto" "and Terminal, which is not there, is never tried"
 has "$(cat "$T/unit")" "ExecStart=\"$BRAIN/bin/brain\" watch" "its unit starts this brain's watcher"
 has "$(cat "$T/unit")" '"PATH=/a b:/100%%/bin:' "with your PATH, a space or a percent sign in it and all"

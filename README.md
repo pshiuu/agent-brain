@@ -202,9 +202,12 @@ Or do all of it from the cockpit: its Run button starts the same runs through
 
 - **macOS:** each run opens a Terminal window. The first one asks to let `brain` control
   Terminal; allow it.
-- **Linux and Windows:** each run is a window in the tmux session `brain`. See them with
-  `tmux attach -t brain` (leave with `Ctrl-b d`). A run needs nobody watching, but an
-  idea session or a playbook draft is a conversation, and it waits for you there.
+- **Windows:** the runs are windows of the tmux session `brain`, and a Windows Terminal tab
+  opens on it when none is open (a console window where Windows Terminal is not installed).
+- **Linux:** the same session, opened in your desktop's terminal. On a server with no
+  desktop: `tmux attach -t brain`.
+
+In tmux, `Ctrl-b n` goes to the next run's window and `Ctrl-b d` leaves it running.
 
 A window closes when its run succeeded and stays open, with the output, when it failed.
 

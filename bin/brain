@@ -3217,6 +3217,34 @@ tmux_window() { # dir name shell-line -> a window in the tmux session `brain`, m
   else tmux new-session -d -s brain -n "$2" -c "$1" bash -c "$3"; fi
 }
 
+# Nothing shows a tmux window by itself, and an idea session is a talk with nobody in it
+# until someone attaches. So when no terminal is on the session, one is opened: a Windows
+# Terminal tab under WSL (a console window where there is no Windows Terminal), the
+# desktop's own terminal on Linux. On a server with neither it stays `tmux attach -t brain`.
+tmux_show() {
+  [ -z "$(tmux list-clients -t =brain 2>/dev/null)" ] || return 0
+  if command -v wslpath >/dev/null 2>&1; then
+    local distro="${WSL_DISTRO_NAME:-}" s
+    if [ -z "$distro" ]; then distro="$(wslpath -w / 2>/dev/null)"; distro="${distro%\\}"; distro="${distro##*\\}"; fi
+    # Windows programs start through a socket WSL names in WSL_INTEROP, and a systemd
+    # service is told none: the one of any process still alive does.
+    if [ ! -S "${WSL_INTEROP:-}" ]; then
+      for s in /run/WSL/*_interop; do s="${s##*/}"; [ -d "/proc/${s%_interop}" ] && export WSL_INTEROP="/run/WSL/$s"; done
+    fi
+    ( cd /mnt/c 2>/dev/null || cd /   # cmd.exe refuses to start in a Linux folder
+      wt.exe -w 0 new-tab --title brain wsl.exe ${distro:+-d "$distro"} -- tmux attach -t brain \
+        || /mnt/c/Windows/System32/cmd.exe /c start brain wsl.exe ${distro:+-d "$distro"} -- tmux attach -t brain
+    ) >/dev/null 2>&1 &
+  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    local e
+    for e in x-terminal-emulator gnome-terminal konsole xterm; do
+      command -v "$e" >/dev/null 2>&1 || continue
+      case "$e" in gnome-terminal) "$e" -- tmux attach -t brain ;; *) "$e" -e tmux attach -t brain ;; esac >/dev/null 2>&1 &
+      break
+    done
+  fi
+}
+
 terminal() { # dir command -> a new Terminal window running it there, closed when it succeeds
   # AppleScript is the only way to hand a command to a new terminal window on macOS.
   # `quoted form of` keeps a path with a space or a quote in it one argument instead
@@ -3249,7 +3277,7 @@ terminal() { # dir command -> a new Terminal window running it there, closed whe
     t="$dflt"
   fi
   if [ "${t:-$dflt}" = tmux ] || [ "$dflt" = tmux ]; then
-    if tmux_window "$1" "$(printf %s "$2" | cut -c1-40)" "$line; exec \"\${SHELL:-bash}\"" 2>/dev/null; then info "opened in tmux — see it with: tmux attach -t brain"
+    if tmux_window "$1" "$(printf %s "$2" | cut -c1-40)" "$line; exec \"\${SHELL:-bash}\"" 2>/dev/null; then info "opened in tmux — see it with: tmux attach -t brain"; tmux_show
     else info "could not open a tmux window (is tmux installed?) — run it yourself: cd $1 && $2"; fi
     return 0
   fi
@@ -3463,6 +3491,12 @@ app_fetch() { # name src path dest -> dest holds the app's folder; prints the co
     info "fetching $(app_url "$src")" >&2
     git clone -q --depth 1 "$(app_url "$src")" "$tmp/repo" || { rm -rf "$tmp"; die "could not clone $src (check the URL and your git access)"; }
     repo="$tmp/repo"; commit="$(git -C "$repo" rev-parse HEAD)"
+    # BRAIN_APP_COMMIT: that commit instead of the newest — the app as a team runs it (the team app).
+    if [[ "${BRAIN_APP_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] && [ "$BRAIN_APP_COMMIT" != "$commit" ]; then
+      git -C "$repo" fetch -q --depth 1 origin "$BRAIN_APP_COMMIT" 2>/dev/null && git -C "$repo" checkout -q FETCH_HEAD \
+        || { rm -rf "$tmp"; die "$src has no commit $BRAIN_APP_COMMIT to install '$name' at"; }
+      commit="$BRAIN_APP_COMMIT"
+    fi
   fi
   [ -f "$repo/${path:+$path/}app.conf" ] || { rm -rf "$tmp"; die "no app at '${path:-.}' in $src (no app.conf there)"; }
   rm -rf "$dest"; mkdir -p "$(dirname "$dest")"
