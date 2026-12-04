@@ -226,7 +226,7 @@ pick() { # question item... -> the chosen item (menu on stderr, answer on stdout
 # anything — and removing the folder removes all of it. A name two roots both define is
 # an error (app_conflicts), never an override. ui/brain.mjs sysRoots is the same rule.
 # sys_roots, in_roots, playbook_dir and app_field live in system/skills/brain-mem/lib.sh.
-BRAIN_VERSION=4   # 4: an idea with an app's roles (brain idea new --roles; thinkRole in state.ideas)
+BRAIN_VERSION=5   # 5: an app may refuse a run (<app>_run_gate); 4: an idea with an app's roles (brain idea new --roles)
 # The views an app's ui/app.json may name for a project tab. ui/brain.mjs APP_VIEWS is the same
 # list (ui/test.mjs checks they agree): the cockpit renders them, the app picks which.
 APP_VIEWS="article design brandkit"
@@ -258,6 +258,9 @@ app_cli() { # app -> its cli.sh sourced; non-zero when it has none
   source "$SYS/apps/$1/cli.sh"
 }
 watch_apps() { local a; for a in $(names_in "$SYS/apps"); do app_cli "$a" && declare -F "${a}_watch" >/dev/null && "${a}_watch"; done; return 0; }
+# An app may refuse a run before it starts: <app>_run_gate <project> <project-dir> returns
+# non-zero and prints why. The team app's claim is one: a teammate is running this project.
+gate_apps() { local a; for a in $(names_in "$SYS/apps"); do app_cli "$a" && declare -F "${a}_run_gate" >/dev/null || continue; "${a}_run_gate" "$@" || return 1; done; return 0; }
 
 slug() { echo "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-\n' '-'; }
 
@@ -1981,6 +1984,7 @@ A human reopened this phase. Read the '## Feedback from the human' section at th
     task="Your previous attempt at this phase was stopped by the $(engine_label "$engine") usage limit, which has reset. Carry on where you stopped: what you already wrote is still there. The task is unchanged:
 $task"
   fi
+  gate_apps "$PROJECT" "$PDIR" || return 2
   # Host-only, write-once records live outside the memory mount. Record the prompt
   # before launch, including failed invocations and engines with no transcript.
   if [ "$run_mode" = review ]; then
@@ -2681,6 +2685,7 @@ idea_session() { # think|build name [words...] [--engine E] [--model M] [--effor
   # Another agent than the role's own brings its own default model: the role's would be a name it does not know.
   if [ -n "$engine" ] && [ "$engine" != "$r_engine" ]; then r_model=default; r_effort=""; fi
   engine="${engine:-$r_engine}"; model="${model:-$r_model}"; effort="${effort:-$r_effort}"
+  gate_apps "$PROJECT" "$PDIR" || exit 1
   mkdir -p "$PROJECT_DIR"; cd "$PROJECT_DIR"
   # The conversation is carried on only when the last session was the same kind with the
   # same agent: a build is not the continuation of a talk, nor Codex of Claude.

@@ -230,6 +230,20 @@ is "$(app_cli lab && cmd_lab run x)" "lab:run x" "brain lab run x reaches cmd_la
 no "an app without a cli.sh" app_cli seo
 no "a name that is not an app's" app_cli "../lab"
 watch_apps; yes "each watch tick calls <app>_watch" test -f "$MEM/lab-watched"
+# An app at a commit that is not the newest: BRAIN_APP_COMMIT, for a team's pinned apps.
+fake_app "$SRC/pinned" pinned; git -C "$SRC" add -A && git -C "$SRC" commit -qm pinned; PIN="$(git -C "$SRC" rev-parse HEAD)"
+echo "# later" >> "$SRC/pinned/roles/pinned-writer.md"; git -C "$SRC" commit -qam later
+git -C "$SRC" config uploadpack.allowAnySHA1InWant true
+is "$(BRAIN_APP_COMMIT="$PIN" app_fetch pinned "file://$SRC" pinned "$T/pinned-at" 2>/dev/null)" "$PIN" "BRAIN_APP_COMMIT fetches an app at that commit"
+no "and its files are that commit's" grep -q later "$T/pinned-at/roles/pinned-writer.md"
+export BRAIN_APP_COMMIT=0000000000000000000000000000000000000000
+no "a commit the source does not have: refused" app_fetch pinned "file://$SRC" pinned "$T/pinned-none"
+unset BRAIN_APP_COMMIT
+yes "no app with a run gate: every run may start" gate_apps p "$MEM/projects/p"
+lab_run_gate() { [ "$1" != held ] || { echo "held by someone"; return 1; }; }
+yes "an app's run gate lets a run through" gate_apps p "$MEM/projects/p"
+no "and refuses one" gate_apps held "$MEM/projects/held"
+unset -f lab_run_gate
 mkdir -p "$MEM/.new/bench"; echo "lab bench" > "$MEM/.new/bench/request"
 watch_new >/dev/null 2>&1
 has "$(cat "$MEM/projects/bench/project.env" 2>&1)" "KIND=lab" "the Studio's New form for a kind goes to <app>_studio_new"

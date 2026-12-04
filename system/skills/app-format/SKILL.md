@@ -92,13 +92,14 @@ it is needed and calls, by name:
 | --- | --- |
 | `cmd_<name>` | `brain <name> <verb> [args]` — required in every `cli.sh` |
 | `<name>_watch` | every `brain watch` tick (move in what the Studio staged, start a queued run) |
+| `<name>_run_gate <project> <project-dir>` | before a phase or an idea session starts. Non-zero refuses the run; print why (the team app: a teammate holds this project) |
 | `<name>_studio_new <slug> <stage-dir>` | the Studio's New form asked for the app's `kind`; `memory/.new/<slug>/` holds what the form wrote. Non-zero leaves `log` there as the error |
 | `<name>_project_deleted <project> <project-dir> keep\|all` | a project of the app's `kind` was deleted (`brain project rm`, the Studio); its record is gone already. For what the app made outside memory, like a workspace folder. `all` means the human asked for everything to go |
 
 Everything else it defines starts with `<name>_`, so nothing it sources replaces a function
 of the launcher. It may call these of the launcher's, and no others — the rest changes
 without notice: `launch`, `role_cfg`, `sandbox_name`, `project_name`, `slug`, `fill_brief`,
-`interactive`, `ask`, `info`, `die`, `terminal`, `running_projects`, `sbx`, `commit_memory`,
+`interactive`, `ask`, `info`, `die`, `terminal`, `running_projects`, `sbx`, `commit_memory`, `app_install`,
 `playbook_dir`, `brief_body`, `knowledge_scope` (set `PLAYBOOK` and `PDIR` first),
 `project_archive`, `project_restore`, `project_delete <name> keep|all` and `project_pages`
 (these four print their result or their refusal and return non-zero on one); and read
