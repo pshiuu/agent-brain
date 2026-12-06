@@ -17,10 +17,17 @@ One local server, two front ends on the same API:
   the playbook**) when a playbook's results do not come out as wished (below);
   **Improvements**, the agents' proposals in plain words, each with **Accept** and
   **Decline**, and **Apply accepted** for `brain evolve`; **Ideas**, a box to write a
-  thought down in a line (links welcome), each idea's note, sources and what it taught,
+  thought down in a line (links welcome). Each idea has **Overview**, **Goal**, **Plan**,
+  **What we know**, **Sources** and **Manage** tabs. Overview shows where it stands,
+  open questions and the next unfinished build step; Plan shows completed steps with
+  expandable details and proof. Progress also appears in the ideas list. Goal separates
+  the agreed outcome and scope from the starting thought; What we know groups the note's
+  findings and options, with the complete note available below. The tabs have shareable
+  links and stay selected as the idea updates. Alongside them is
   **Work on it** with the agent, model and effort for this one session, as **Talk it
   through** (`brain idea <name>`, changes nothing in the folder) or **Build the plan**
-  (`brain idea build`, once the talk left one), and **Make it a project**;
+  (`brain idea build`, once the talk left one). **Manage** holds **Make it a project**,
+  **Archive** and **Delete**;
   and **Clients**. A project's
   Progress tab ends with **Archive** (out of every list, record kept, **Restore** from the
   folded Archived card under the list) and **Delete**, which asks at that moment whether

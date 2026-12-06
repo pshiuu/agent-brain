@@ -1,4 +1,5 @@
 import { createExtensions } from './extensions.js'
+import { ideaModel } from './idea-model.js'
 /* Studio: the front end for the people the work is for. Projects grouped by area (the
    `Area:` line of their playbook: Content, Websites, …), what waits on you, the review
    with comments on the text, the copy for the CMS, adjusting a playbook in words, and
@@ -729,9 +730,16 @@ function improvementsView () {
    agent keeps — the note, the sources, what it taught the wiki — and how an idea ends: as
    a real project, in the archive, or deleted with the choice of what stays. */
 const ideaTitle = i => i.title || human(i.name)
-const ideaState = i => i.ending ? { key: 'queued', label: i.ending === 'archive' ? 'Being archived' : 'Being deleted', icon: 'clock' }
-  : i.running ? { key: 'work', label: i.running === 'build' ? 'Being built' : 'Being talked about', icon: 'circle-notch' }
-    : i.opening ? { key: 'queued', label: 'Opening', icon: 'clock' } : { key: 'paused', label: 'Resting', icon: 'moon' }
+function ideaState (i) {
+  if (i.ending) return { key: 'queued', label: i.ending === 'archive' ? 'Being archived' : 'Being deleted', icon: 'clock' }
+  if (i.running) return { key: 'work', label: i.running === 'build' ? 'Being built' : 'Being talked about', icon: 'circle-notch' }
+  if (i.opening) return { key: 'queued', label: 'Opening', icon: 'clock' }
+  if (i.error) return { key: 'stuck', label: 'Needs attention', icon: 'warning-circle' }
+  const model = ideaModel(i)
+  if (model.total && model.done === model.total) return { key: 'done', label: 'Plan complete', icon: 'check-circle' }
+  return i.plan.trim() ? { key: 'paused', label: 'Plan ready', icon: 'list-checks' }
+    : { key: 'paused', label: 'Exploring', icon: 'lightbulb' }
+}
 const ideaAsk = async (body, said) => {
   try { const r = await api('/api/idea', { method: 'POST', body }); toast(r.watching ? said : 'Saved. It happens as soon as the helper runs.'); await refresh(); render() }
   catch (e) { toast(e.message) }
@@ -765,19 +773,20 @@ function ideasView () {
   const rows = S.ideas.map(i => {
     const r = $('tr'), go = `#/ideas/${encodeURIComponent(i.name)}`
     rowLink(r, go)
-    r.append(td('', link(go, 't', ideaTitle(i))), td('', tagOf(ideaState(i))), td('dim hide-sm', ago(i.created)))
+    const model = ideaModel(i)
+    r.append(td('', link(go, 't', ideaTitle(i))), td('hide-sm', ideaProgress(i, model, true)), td('', tagOf(ideaState(i))), td('dim hide-sm', ago(i.created)))
     return r
   })
   for (const n of S.pending.new.filter(n => n.playbook === 'idea')) {
     const r = $('tr'), name = td('', $('span', 't', human(n.slug))); r.style.cursor = 'default'
     if (n.error) name.append($('span', 'k', n.error))
-    r.append(name, td('', tagOf({ key: n.error ? 'stuck' : 'queued', label: n.error ? 'Could not be saved' : 'Being written down', icon: n.error ? 'warning-circle' : 'clock' })), td('dim hide-sm', ''))
+    r.append(name, td('hide-sm', '—'), td('', tagOf({ key: n.error ? 'stuck' : 'queued', label: n.error ? 'Could not be saved' : 'Being written down', icon: n.error ? 'warning-circle' : 'clock' })), td('dim hide-sm', ''))
     rows.unshift(r)
   }
   return frame([['Ideas', '', 'sparkle']], [],
     head('Ideas', 'Things worth thinking about before they are projects. Talk one through as often as you like; what the agent learns stays for the next one.'),
     watchingNote(), newIdeaCard(),
-    rows.length ? card('Your ideas', `${S.ideas.length} in all.`, null, table([['Idea', ''], ['Status', ''], ['Written down', 'hide-sm']], rows, ''))
+    rows.length ? card('Your ideas', `${S.ideas.length} in all.`, null, table([['Idea', ''], ['Progress', 'hide-sm'], ['Status', ''], ['Written down', 'hide-sm']], rows, ''))
       : card('Your ideas', '', null, empty('sparkle', 'Nothing written down yet', 'Start with one line above. It can be half a thought.')),
     archivedCard(a => a.kind === 'idea'))
 }
@@ -833,7 +842,7 @@ function ideaWorkCard (i) {
   return card('Work on it', sub, null, pad(pick, acts))
 }
 
-function ideaView (name) {
+function ideaView (name, tab) {
   const i = S.ideas.find(x => x.name === name)
   if (!i) {
     const moved = S.projects.find(x => x.name === name)
@@ -841,25 +850,108 @@ function ideaView (name) {
       ? card('Now a project', '', null, empty('rocket-launch', 'This idea became a project', 'A playbook runs it now, with what was found before in its sources.', link(`#/a/${encodeURIComponent(name)}`, 'btn primary', 'Open the project')))
       : card('Not found', '', null, empty('magnifying-glass', 'No such idea', `There is no idea called ${name}. It may have been archived or deleted.`, link('#/ideas', 'btn', 'All ideas'))))
   }
-  const parts = [head(ideaTitle(i), i.hostDir ? `Folder: ${i.hostDir}` : '', tagOf(ideaState(i))), watchingNote(), ideaWorkCard(i)]
-  if (i.error) parts.push(note('err', 'warning-circle', i.error))
-  const body = i.note.replace(/^#\s+.*\n+/, '').trim()
-  parts.push(card('The note', 'Kept by the agent: rewritten each session, so it is where the idea stands now.', null,
-    pad(body ? md(body) : $('p', 'dim', 'Nothing yet. The first session writes it.'))))
-  if (i.plan.trim()) {
-    const all = (i.plan.match(/^\s*- \[[ xX]\]/gm) || []).length, done = (i.plan.match(/^\s*- \[[xX]\]/gm) || []).length
-    parts.push(card('The plan', 'What a build session is handed, agreed in the talk. Change it by talking it through again.',
-      all ? tagOf(done === all ? { key: 'done', label: 'All steps done', icon: 'check-circle' } : { key: 'paused', label: `${done} of ${all} steps done`, icon: 'list-checks' }) : null,
-      pad(md(i.plan.replace(/^#\s+.*\n+/, '')))))
+  const model = ideaModel(i), href = key => `#/ideas/${encodeURIComponent(i.name)}/${key}`
+  const tabs = [['overview', 'Overview', 'squares-four'], ['goal', 'Goal', 'target'], ['plan', 'Plan', 'list-checks'],
+    ['knowledge', 'What we know', 'lightbulb'], ['sources', 'Sources', 'files'], ['manage', 'Manage', 'gear-six']]
+  if (!tabs.some(t => t[0] === tab)) tab = 'overview'
+  const seg = $('nav', 'seg idea-tabs'); seg.setAttribute('aria-label', 'Idea views')
+  for (const [key, label, ico] of tabs) {
+    const a = withIcon(link(href(key), ''), ico, label)
+    if (key === tab) a.setAttribute('aria-current', 'page')
+    if (key === 'plan' && model.total) a.append($('span', 'idea-count', `${model.done}/${model.total}`))
+    if (key === 'sources' && i.sources.length) a.append($('span', 'idea-count', String(i.sources.length)))
+    seg.append(a)
   }
-  if (i.sources.length) {
-    const ul = $('ul'); ul.append(...i.sources.map(f => $('li', '', f)))
-    parts.push(card('Sources', 'What it looked up and saved, so a claim can be checked after the site is gone.', null, pad(ul)))
-  }
-  if (i.taught.length) {
-    const ul = $('ul'); ul.append(...i.taught.map(k => { const li = $('li'); li.append($('strong', '', human(k.name)), document.createTextNode(k.summary ? ` — ${k.summary}` : '')); return li }))
-    parts.push(card('What it taught', 'Pages in the brain\'s knowledge that rest on this idea. The next idea or project on the same thing reads them.', null, pad(ul)))
-  }
+  const content = $('div', 'idea-content')
+  const section = (title, text, sub = '') => card(title, sub, null, pad(md(text)))
+  if (tab === 'overview') {
+    const nextStep = $('ol', 'idea-steps idea-next-step')
+    if (model.next >= 0) nextStep.append(ideaStep(model.tasks.steps[model.next], model.next, true))
+    content.append(card('Build progress', 'Completed steps are recorded by the builder with their proof.', withIcon(link(href('plan'), 'btn quiet'), 'arrow-right', 'View plan'),
+      pad(ideaProgress(i, model), model.next >= 0 ? nextStep : null)))
+    content.append(model.summary ? section('Where it stands', model.summary)
+      : card('Where it stands', '', null, empty('chat-circle-dots', 'Start with a conversation', 'Talk it through to explore the idea. The agent will save what you learn here.')))
+    if (model.nextNote) content.append(section('Next', model.nextNote))
+    if (model.questions) content.append(section('Open questions', model.questions, 'Questions to settle before moving ahead.'))
+  } else if (tab === 'goal') {
+    content.append(model.goal ? section(model.agreedGoal ? 'The goal' : 'Starting point', model.goal,
+      model.agreedGoal ? 'The agreed outcome and how you will know it works.' : 'What started this idea. Talk it through to agree on a goal for the plan.')
+      : card('The goal', '', null, empty('target', 'What would success look like?', 'Agree on the outcome in a thinking session. It will appear here when the agent saves it.')))
+    for (const s of model.plan.filter(s => s.key === 'not doing')) content.append(section(s.title, s.body))
+  } else if (tab === 'plan') {
+    if (!i.plan.trim()) content.append(card('The plan', '', null, empty('list-checks', 'No plan yet', 'Talk it through to choose an approach and agree on steps. Once saved, you can follow each step and its proof here.')))
+    else {
+      content.append(card('Build progress', 'A step is complete when its check passes and the builder records the proof.', null, pad(ideaProgress(i, model))))
+      for (const s of model.plan) {
+        if (s.key === 'goal' || s.key === 'not doing') continue
+        if (s.key === 'steps') {
+          const list = $('ol', 'idea-steps'); list.setAttribute('aria-label', 'Build steps')
+          model.tasks.steps.forEach((step, index) => list.append(ideaStep(step, index, index === model.next)))
+          content.append(card(s.title, 'Follow the steps in order. Expand a step to read its details and proof.', null,
+            pad(model.tasks.intro ? md(model.tasks.intro) : null, model.total ? list : md(s.body))))
+        } else content.append(section(s.title || 'Plan notes', s.body))
+      }
+      // Older plans may have a checklist without a Steps heading. Keep their full
+      // text above, and still provide a structured progress view.
+      if (!model.plan.some(s => s.key === 'steps') && model.total) {
+        const list = $('ol', 'idea-steps')
+        model.tasks.steps.forEach((step, index) => list.append(ideaStep(step, index, index === model.next)))
+        content.append(card('Steps', '', null, pad(list)))
+      }
+      if (model.plan.some(s => ['goal', 'not doing'].includes(s.key))) content.append(link(href('goal'), 'idea-text-link', 'View goal and scope →'))
+    }
+  } else if (tab === 'knowledge') {
+    const findings = model.note.filter(s => !['where it stands', 'next', 'open questions', 'goal', ''].includes(s.key))
+    for (const s of findings) content.append(section(s.title, s.body))
+    if (!findings.length) content.append(card('What we know', '', null, empty('lightbulb', 'Findings will appear here', 'Research, evidence, and options from your conversations are kept in the idea’s note.')))
+    if (i.taught.length) {
+      const list = $('ul', 'idea-resources')
+      for (const k of i.taught) { const li = $('li'); li.append(icon('book-open'), $('div', '', human(k.name))); if (k.summary) li.lastChild.append($('p', 'sub', k.summary)); list.append(li) }
+      content.append(card('Shared with the brain', 'Knowledge from this idea that future work can use.', null, pad(list)))
+    }
+    if (i.note.trim()) {
+      const original = $('details', 'fold'); original.append($('summary', '', 'Read the complete note'), md(i.note))
+      content.append(original)
+    }
+  } else if (tab === 'sources') {
+    if (i.sources.length) {
+      const list = $('ul', 'idea-resources')
+      for (const file of i.sources) { const li = $('li'); li.append(icon('file-text'), $('span', '', file)); list.append(li) }
+      content.append(card('Saved sources', 'Documents and references saved with this idea so findings can be checked later.', null, pad(list)))
+    } else content.append(card('Saved sources', '', null, empty('files', 'No sources saved yet', 'Documents and references the agent saves during research will be listed here.')))
+  } else content.append(ideaManage(i))
+  const layout = $('div', tab === 'manage' ? 'idea-layout single' : 'idea-layout')
+  layout.append(content)
+  if (tab !== 'manage') { const side = $('aside', 'idea-side'); side.setAttribute('aria-label', 'Work on this idea'); side.append(ideaWorkCard(i)); layout.append(side) }
+  return frame([['Ideas', '#/ideas', 'sparkle'], [ideaTitle(i)]], [],
+    head(ideaTitle(i), i.hostDir ? `Folder: ${i.hostDir}` : '', tagOf(ideaState(i))),
+    watchingNote(), i.error ? note('err', 'warning-circle', i.error) : null, seg, layout)
+}
+
+function ideaProgress (i, model, compact = false) {
+  const box = $('div', compact ? 'idea-progress compact' : 'idea-progress')
+  const hasPlan = !!i.plan.trim()
+  const label = model.total ? `${model.done} of ${model.total} steps done` : hasPlan ? 'No checklist steps recorded' : 'Exploring · no plan yet'
+  box.append($('span', 'idea-progress-label', label))
+  if (model.total) {
+    const meter = $('progress'); meter.max = model.total; meter.value = model.done; meter.setAttribute('aria-label', label)
+    box.append(meter)
+    if (!compact) box.append($('p', 'sub', model.done === model.total ? 'Every recorded step is complete. Review the proof in the plan.' : `Next up: step ${model.next + 1}. ${i.running === 'build' ? 'A build session is open.' : 'Start a build session when you are ready.'}`))
+  } else if (!compact) box.append($('p', 'sub', hasPlan ? 'Talk it through to add a checklist you can track.' : 'Agree on a plan in a thinking session to start tracking build progress.'))
+  return box
+}
+
+function ideaStep (step, index, next = false) {
+  const li = $('li', `idea-step${step.done ? ' complete' : ''}${next ? ' next' : ''}`)
+  const marker = $('span', 'idea-step-marker', step.done ? '✓' : String(index + 1)); marker.setAttribute('aria-hidden', 'true')
+  const body = $('div', 'idea-step-body'), label = $('span', 'idea-step-state', step.done ? 'Done' : next ? 'Next step' : 'To do')
+  body.append(label, md(step.title))
+  if (step.detail) { const details = $('details'); details.append($('summary', '', step.done ? 'Details & proof' : 'Step details'), md(step.detail)); body.append(details) }
+  li.append(marker, body)
+  return li
+}
+
+function ideaManage (i) {
   // Only when it has earned one: most ideas never become a project.
   const pick = $('select', 'chip'), promote = btn('', 'rocket-launch', 'Make it a project'), bar = $('div', 'bar')
   pick.setAttribute('aria-label', 'Playbook')
@@ -867,10 +959,9 @@ function ideaView (name) {
   promote.disabled = !!(i.running || i.opening || i.ending)
   promote.onclick = async () => { promote.disabled = true; await ideaAsk({ name: i.name, action: 'promote', playbook: pick.value }, 'It is a project in a moment.') }
   bar.append(pick, promote)
-  parts.push(card('Make it a project', 'When it needs a brief, reviews and a result someone signs off. It stays the same project: the note and the sources go along, a playbook runs it from here.', null,
+  return frag(card('Make it a project', 'When it needs a brief, reviews and a result someone signs off. It stays the same project: the note and the sources go along, a playbook runs it from here.', null,
     pad(S.playbooks.length ? bar : $('p', 'dim', 'No playbook is installed yet. Admin has them, under Apps.'))),
   endCard(i, '#/ideas', 'Deleting everything also removes its scratch folder, when the brain made it.'))
-  return frame([['Ideas', '#/ideas', 'sparkle'], [ideaTitle(i)]], [], ...parts)
 }
 
 /* ---------- adjusting a playbook ---------- */
@@ -1036,7 +1127,7 @@ function render (opts = {}) {
         : key === 'adjust' ? adjustView(slug, decodeURIComponent(sub))
         : key === 'articles' ? projectsView()
         : key === 'improve' ? improvementsView()
-        : key === 'ideas' ? (slug ? ideaView(slug) : ideasView())
+        : key === 'ideas' ? (slug ? ideaView(slug, sub) : ideasView())
         : key === 'area' ? projectsView(slug)
           : overview()
   } catch (e) { el = frame([['Studio']], [], note('err', 'warning-circle', e.message)) }

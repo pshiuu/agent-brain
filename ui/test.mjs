@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const { createExtensions } = await import('data:text/javascript;base64,' + Buffer.from(readFileSync(new URL('./public/extensions.js', import.meta.url))).toString('base64'))
+const { ideaModel, sections, checklist } = await import('data:text/javascript;base64,' + Buffer.from(readFileSync(new URL('./public/idea-model.js', import.meta.url))).toString('base64'))
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
 const FIX = mkdtempSync(join(tmpdir(), 'brain-test-'))
 cpSync(join(REPO, 'system'), join(FIX, 'system'), { recursive: true })
@@ -74,6 +75,34 @@ const it = (name, fn) => { fn(); console.log(`  ok  ${name}`); n++ }
   assert.throws(() => panels.provide('../bad', 'workspace-tasks', () => null), /Invalid/)
 }
 const throws = (fn, re) => assert.throws(fn, e => re.test(e.message), `expected ${re}`)
+
+console.log('idea presentation')
+it('derives progress from build steps, keeps proof and nested tasks, and ignores code examples', () => {
+  const model = ideaModel({ brief: '# Idea\n## Idea\nOriginal thought', note: '# Note\n## Where it stands\nReady.\n## What we know\nEvidence.\n## Open questions\nOne question.',
+    plan: '# Plan\n## Goal\nAgreed outcome\n## Steps\nStart small.\n- [X] First step\n  Proof: tests passed.\n  - [ ] Nested check\n- [ ] Second step\n  ```md\n  - [x] Example only\n  ```\n## Risks\nAn actual risk.' })
+  assert.equal(model.goal, 'Agreed outcome')
+  assert.equal(model.agreedGoal, true)
+  assert.deepEqual([model.done, model.total, model.next], [1, 2, 1])
+  assert.match(model.tasks.steps[0].detail, /Proof: tests passed/)
+  assert.match(model.tasks.steps[0].detail, /Nested check/)
+  assert.equal(model.tasks.intro, 'Start small.')
+  assert.equal(model.summary, 'Ready.')
+  assert.equal(model.questions, 'One question.')
+  assert.equal(model.plan.at(-1).body, 'An actual risk.')
+})
+it('keeps legacy notes and nonstandard sections, with honest empty and complete states', () => {
+  const blank = ideaModel({ brief: '# Title\n## Idea\nStarting point', note: '', plan: '' })
+  assert.equal(blank.goal, 'Starting point')
+  assert.equal(blank.agreedGoal, false)
+  assert.deepEqual([blank.total, blank.done, blank.next], [0, 0, -1])
+  const legacy = ideaModel({ note: '# Title\nFreeform note.', plan: '- [x] Finished\n  Checked by hand.' })
+  assert.equal(legacy.summary, 'Freeform note.')
+  assert.deepEqual([legacy.total, legacy.done, legacy.next], [1, 1, -1])
+  assert.equal(sections('## **Options**\r\nKeep all content.')[0].key, 'options')
+  assert.equal(checklist('~~~md\n- [x] Example\n~~~\n* [ ] Real').steps.length, 1)
+  assert.equal(sections('## Findings\n```md\n## Example\n```\n## Other\nMore.').length, 2)
+  assert.equal(sections('## Findings\n<!--\n## Hidden\n-->\nEvidence.')[0].body, 'Evidence.')
+})
 
 console.log('path guard')
 it('rejects traversal and sibling-prefix escapes', () => {
@@ -1002,6 +1031,7 @@ it('writes an idea down, lists it apart from the projects, and stages its sessio
     writeFileSync(join(pdir, 'idea.md'), '# T\n\n## Where it stands\nNew.\n')
     writeFileSync(join(pdir, 'sources/manual.md'), 'x')
     const i = b.ideas().find(x => x.name === slug)
+    assert.match(i.brief, /## Idea\nx/)
     assert.deepEqual([i.title, i.sources, i.running, i.opening, i.plan], ['Custom firmware for the M-Wave FM1 synth', ['manual.md'], null, false, ''])
     throws(() => b.requestIdea({ name: slug, action: 'build' }), /no plan yet/)
     throws(() => b.requestIdea({ name: slug, action: 'open', engine: 'nosuch' }), /no agent/)
