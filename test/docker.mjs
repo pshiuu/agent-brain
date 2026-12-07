@@ -35,6 +35,12 @@ it('a plain stack runs inside the sandbox: its network, no ports', () => {
   assert.equal(cfg.services.db.labels['agent-brain.stack'], 'site-claude')
   assert.deepEqual(cfg.services['brain-forward-27018'].command.slice(2), ['27018', '127.0.0.1', '27017'], 'HOST≠CONTAINER keeps answering on HOST')
 })
+it('what a stack builds carries the label too, so removing the sandbox removes the image', () => {
+  const { cfg } = rewrite({ services: { e2e: { build: { context: root + '/e2e', labels: { a: 'b' } } }, w: { build: root } } }, root, 'sbx-site-claude', 'site-claude')
+  assert.deepEqual(cfg.services.e2e.build.labels, { a: 'b', 'agent-brain.stack': 'site-claude' })
+  assert.equal(cfg.services.w.build.labels['agent-brain.stack'], 'site-claude')
+  assert.equal(cfg.services.w.build.context, root)
+})
 for (const [what, extra] of [
   ['privileged', { privileged: true }],
   ['cap_add', { cap_add: ['SYS_ADMIN'] }],

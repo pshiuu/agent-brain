@@ -15,8 +15,11 @@
 // Prints the reason and exits 1 when the stack asks for more than a project may have.
 // A port mapping HOST:CONTAINER with HOST ≠ CONTAINER becomes a small forwarder service in
 // the sandbox, so localhost:HOST still answers. Services and volumes carry the label
-// agent-brain.stack=<sandbox>, which is how removing the sandbox finds them.
+// agent-brain.stack=<sandbox>, and so do the images it builds: that is how removing the
+// sandbox finds them.
 import { resolve, sep } from 'node:path'
+
+const labelled = (l, owner) => ({ ...(Array.isArray(l) ? Object.fromEntries(l.map(x => x.split('='))) : l), 'agent-brain.stack': owner })
 
 export function rewrite (cfg, root, sandbox, owner = sandbox) {
   const no = []
@@ -45,7 +48,11 @@ export function rewrite (cfg, root, sandbox, owner = sandbox) {
     // Inside the sandbox: its network, its localhost; the other services by name.
     for (const k of ['ports', 'networks', 'links', 'hostname', 'domainname', 'dns', 'dns_search', 'mac_address', 'expose', 'extra_hosts']) delete s[k]
     s.network_mode = `container:${sandbox}`
-    s.labels = { ...(Array.isArray(s.labels) ? Object.fromEntries(s.labels.map(l => l.split('='))) : s.labels), 'agent-brain.stack': owner }
+    s.labels = labelled(s.labels, owner)
+    if (s.build) {
+      if (typeof s.build === 'string') s.build = { context: s.build }
+      s.build.labels = labelled(s.build.labels, owner)
+    }
   }
   for (const [kind, all] of [['secret', cfg.secrets], ['config', cfg.configs]]) {
     for (const [n, d] of Object.entries(all || {})) if (d.file && !inside(d.file)) no.push(`${kind} ${n}: file ${d.file}, outside the project`)
@@ -53,7 +60,7 @@ export function rewrite (cfg, root, sandbox, owner = sandbox) {
   for (const [n, v] of Object.entries(cfg.volumes || {})) {
     if (v.driver_opts && Object.keys(v.driver_opts).length) no.push(`volume ${n}: driver_opts (a bind mount by another name)`)
     if (v.external) no.push(`volume ${n}: external`)
-    v.labels = { ...(v.labels || {}), 'agent-brain.stack': owner }
+    v.labels = labelled(v.labels, owner)
   }
   delete cfg.networks
   for (const [h, c] of forwards) {

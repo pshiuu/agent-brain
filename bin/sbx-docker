@@ -235,6 +235,7 @@ cmd_rm() {
   [ -z "${ids// /}" ] || docker rm -f $ids >/dev/null 2>&1
   docker rm -f "$(ctr "$name")" >/dev/null 2>&1
   ids="$(docker volume ls -q --filter "label=agent-brain.stack=$name")"; [ -z "$ids" ] || docker volume rm $ids >/dev/null 2>&1
+  ids="$(docker image ls -q --filter "label=agent-brain.stack=$name" | sort -u)"; [ -z "$ids" ] || docker rmi -f $ids >/dev/null 2>&1
   docker network disconnect -f "$(net "$name")" brain-egress >/dev/null 2>&1
   docker network rm "$(net "$name")" >/dev/null 2>&1
   return 0

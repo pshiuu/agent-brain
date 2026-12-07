@@ -207,13 +207,14 @@ Things to know:
 ## Updating the template
 
 `brain init` never bumps anything: it reads `templates/VERSION` and builds
-`brain-<engine>:<that version>`. The file is yours to edit.
+`brain-<engine>:<that version>-<hash of templates/>`. The file is yours to edit.
 
 **Rebuilding the same version** (the usual case, for an additive change like a new
-`templates/bin/` script) replaces the tag. Two things follow: the previous image loses
-its tag and becomes a dangling `<none>` — that is where most of Docker's "reclaimable"
-space in a brain comes from — and **existing sandboxes keep the image they were created
-from**. `ensure_sandbox` passes the tag only when creating one. To pull a change into a
+`templates/bin/` script) makes a new tag, because the hash changed. Two things follow:
+`brain init` removes this brain's older tags once it has built the new one (an image
+another brain on the machine built is that brain's), except one a sandbox still runs on,
+which goes when that project's sandbox is deleted — and **existing sandboxes keep the
+image they were created from**. `ensure_sandbox` passes the tag only when creating one. To pull a change into a
 sandbox that already exists, delete it and let the next `brain run` rebuild it:
 
 ```bash
@@ -243,8 +244,11 @@ then loads a copy into sbx's own containerd store. On the machine this was writt
 writable diff, which is why one costs ~6 s to create. The exception is anything
 installed *inside* one — `brain-crawl` pulling crawl4ai is 730 MB in that sandbox alone.
 
-What actually stacks up: template versions you keep, per-sandbox installs, and ordinary
-Docker leftovers.
+What actually stacks up: sandboxes of projects you keep (each holds its own installs
+until the project is deleted), images built before a brain labelled them (`docker image
+rm` the old `brain-<engine>:` tags by hand, once), and ordinary Docker leftovers. Under
+the Docker driver an agent's `docker compose` stack — its containers, volumes and the
+images it built — goes with its sandbox.
 
 ```bash
 docker image prune        # dangling <none> only — the orphans left by rebuilds
