@@ -509,10 +509,11 @@ rm "$HOME/.agents/skills/yours"; mkdir "$HOME/.agents/skills/yours"; echo own > 
 ln -s "$SYS/skills/yours" "$HOME/.agents/skills/yours/yours"   # what ln -sfn left there before
 ensure_skills; is "$SYNCED" "" "a folder of your own with a skill's name does not make every launch sync"
 info() { echo "$*"; }
-has "$( (real_sync_skills) 2>&1 )" "folder of your own" "the sync says whose skill the sandboxes get"
+(real_sync_skills) > "$T/sync-said" 2>&1
+holds "the sync says whose skill the sandboxes get" grep -q "folder of your own" "$T/sync-said"
 info() { :; }
 is "$(cat "$HOME/.agents/skills/yours/SKILL.md")" "own" "and leaves yours as it is"
-no "minus the link an older sync put inside it" test -e "$HOME/.agents/skills/yours/yours"
+denies "minus the link an older sync put inside it" test -e "$HOME/.agents/skills/yours/yours"
 rm "$HOME/.agents/skills/mine"
 ensure_skills; is "$SYNCED" "1" "a link that is really missing still does"
 eval "$(declare -f real_sync_skills | sed '1s/.*/cmd_sync_skills ()/')"; unset -f real_sync_skills
@@ -562,8 +563,18 @@ mkdir -p "$DEV/running-site" "$T/elsewhere" "$MEM/.new/onsite" "$MEM/.new/offsit
 printf 'testbook onsite\n' > "$MEM/.new/onsite/request"; echo "$DEV/running-site" > "$MEM/.new/onsite/dir.md"; watch_new
 is "$(cat "$T/new-args")" "testbook onsite --dir $(cd "$DEV/running-site" && pwd)" "a folder the form named is where the project works"
 rm -f "$T/new-args"; printf 'testbook offsite\n' > "$MEM/.new/offsite/request"; echo "$T/elsewhere" > "$MEM/.new/offsite/dir.md"; watch_new
-has "$(cat "$MEM/.new/offsite/error")" "brain new testbook offsite --dir" "one outside ~/dev is refused, with the command that does it"
+holds "one outside ~/dev is refused, with the command that does it" grep -q "brain new testbook offsite --dir" "$MEM/.new/offsite/error"
 denies "and never reaches brain new" test -f "$T/new-args"
+set_setting BRAIN_CODE_ROOTS "$HOME:/"
+rm -f "$MEM/.new/offsite/error"; watch_new
+denies "a root that is home or above it allows nothing" test -f "$T/new-args"
+set_setting BRAIN_CODE_ROOTS "$T/elsewhere"
+rm -f "$MEM/.new/offsite/error"; watch_new
+denies "a root itself is not a project's folder, as ~/dev is not" test -f "$T/new-args"
+set_setting BRAIN_CODE_ROOTS "/nowhere-at-all:$T"
+rm -f "$MEM/.new/offsite/error"; watch_new
+is "$(cat "$T/new-args")" "testbook offsite --dir $(cd "$T/elsewhere" && pwd)" "one inside a root BRAIN_CODE_ROOTS names is allowed"
+set_setting BRAIN_CODE_ROOTS ""
 
 section "brain watch — files the form uploaded move in with the project"
 cmd_new() { mkdir -p "$MEM/projects/$2/phases"; printf 'PLAYBOOK=%s\nPROJECT_DIR=%s\n' "$1" "$T/dev/$2" > "$MEM/projects/$2/project.env"; }

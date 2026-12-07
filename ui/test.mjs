@@ -787,6 +787,15 @@ it('stages a project for brain watch with the brief answers under their headings
   throws(() => b.createProject({ playbook: 'seo', name: 'off-site', dir: 'no-such-folder-xyz' }), /there is no folder/)
   assert.ok(!existsSync(join(FIX, 'memory/.new/off-site')), 'a refused folder stages nothing')
   b.discardPending('on-site')
+  const conf = join(FIX, 'system/brain.local.conf'), had = existsSync(conf) ? readFileSync(conf, 'utf8') : null
+  writeFileSync(conf, (had || '') + 'BRAIN_CODE_ROOTS=~/clients:/Users:~:/srv/work/\n')
+  assert.deepEqual(b.codeRoots(), ['/Users/x/dev', '/Users/x/clients', '/srv/work'], 'home and what is above it would be everything: ignored')
+  b.createProject({ playbook: 'seo', name: 'in-a-root', dir: '~/clients/acme-site' })
+  assert.equal(readFileSync(join(FIX, 'memory/.new/in-a-root/dir.md'), 'utf8').trim(), '/Users/x/clients/acme-site', 'a folder in a root of the host\'s is the host\'s to find')
+  throws(() => b.createProject({ playbook: 'seo', name: 'off-site', dir: '/Users/x/.ssh' }), /BRAIN_CODE_ROOTS/)
+  throws(() => b.createProject({ playbook: 'seo', name: 'off-site', dir: '/srv/work/../../etc' }), /has to be inside/)
+  b.discardPending('in-a-root')
+  if (had === null) rmSync(conf); else writeFileSync(conf, had)
   rmSync(join(FIX, 'system/playbooks/seo'), { recursive: true })
 })
 it('the Run button leaves the request a verdict does, and refuses a busy project', () => {

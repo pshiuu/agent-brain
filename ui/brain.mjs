@@ -9,6 +9,7 @@ export const BRAIN = process.env.BRAIN_DIR || '/brain'
 export const DEV = process.env.DEV_MOUNT || '/dev-projects'
 export const HOST_BRAIN = process.env.HOST_BRAIN || `${process.env.HOME || '~'}/agent-brain`
 export const HOST_DEV = process.env.HOST_DEV || `${process.env.HOME || '~'}/dev`
+export const HOST_HOME = process.env.HOST_HOME || HOST_DEV.replace(/\/[^/]+$/, '')
 const MAX_FIX_LOOPS = Number(process.env.BRAIN_MAX_FIX_LOOPS || 3)
 
 const SYS = join(BRAIN, 'system')
@@ -650,18 +651,29 @@ export function ideas () {
 /** Write an idea down: its text is the whole request. `open` asks to start talking right
  *  away. `dir` is a folder the human already works in — under ~/dev only, the part of
  *  the Mac the cockpit sees: what is named here gets mounted into a sandbox. */
+/** Where a Studio form may name a project's code: ~/dev, and BRAIN_CODE_ROOTS (colon-separated,
+ *  set on the host, never by the Settings page), less a root that is home or above it.
+ *  bin/brain code_roots is the same rule and checks again. */
+export function codeRoots () {
+  const home = HOST_HOME.replace(/\/+$/, '')
+  return [HOST_DEV, ...setting('BRAIN_CODE_ROOTS', '').split(':').map(r => r.trim().replace(/\/+$/, '')).filter(Boolean)
+    .map(r => r === '~' ? home : r.startsWith('~/') ? home + r.slice(1) : r)
+    .filter(r => r.startsWith('/') && !r.split('/').includes('..') && !(home + '/').startsWith(r + '/'))]
+}
+
 /** A folder the human already works in, named in a Studio form: '' for none, else its host
- *  path. Only one under ~/dev, the one tree mounted here: what is named is mounted into a
- *  sandbox, and the cockpit has no login. `terminal(folder)` is the command for one elsewhere.
- *  The host checks it again (studio_dir in bin/brain). */
+ *  path, inside one of the codeRoots: what is named is mounted into a sandbox, and the
+ *  cockpit has no login. `terminal(folder)` is the command for one elsewhere. Only ~/dev is
+ *  mounted here, so a folder in another root is looked for by the host (studio_dir). */
 function devFolder (dir, terminal) {
   let folder = String(dir || '').trim().replace(/\/+$/, '')
   if (!folder) return ''
-  if (folder.startsWith('~/')) folder = HOST_DEV.replace(/\/[^/]+$/, '') + folder.slice(1)
+  if (folder.startsWith('~/')) folder = HOST_HOME.replace(/\/+$/, '') + folder.slice(1)
   if (!folder.startsWith('/')) folder = `${HOST_DEV}/${folder}`
-  const seen = folder.startsWith(HOST_DEV + '/') && !folder.split('/').includes('..') ? join(DEV, folder.slice(HOST_DEV.length + 1)) : null
-  if (!seen) throw new HttpError(400, `from the Studio a folder has to be inside ${HOST_DEV} — for one elsewhere, in a terminal: ${terminal(folder)}`)
-  let st = null; try { st = statSync(seen) } catch {}
+  const roots = codeRoots(), root = folder.split('/').includes('..') ? null : roots.find(r => folder.startsWith(r + '/'))
+  if (!root) throw new HttpError(400, `from the Studio a folder has to be inside ${roots.join(', ')} — allow its parent with brain config set BRAIN_CODE_ROOTS <folder>[:<folder>…], or in a terminal: ${terminal(folder)}`)
+  if (root !== HOST_DEV) return folder
+  let st = null; try { st = statSync(join(DEV, folder.slice(HOST_DEV.length + 1))) } catch {}
   if (!st?.isDirectory()) throw new HttpError(400, `there is no folder ${folder}`)
   return folder
 }
@@ -2715,7 +2727,7 @@ export function knowledgeGraph () {
 
 export function state () {
   return {
-    playbooks: playbooks(), apps: apps(), store: appStore(), base: baseUpdate(), engines: engines(), usage: usage(), clientsOn: clientsOn(), roles: roles(), skills: skills(), sandbox: sandbox(), projects: projects(), ideas: ideas(), archivedProjects: archivedProjects(), clients: clients(), archivedClients: archivedClients(), knowledge: knowledge(), proposals: proposals(read(join(MEM, 'proposals.md'))), examples: examples(), sources: sources(), lint: lint(), models: models(), maxFixLoops: MAX_FIX_LOOPS, hostBrain: HOST_BRAIN, hostDev: HOST_DEV, watching: watching(), evolvePending: existsSync(join(MEM, '.evolve-request')),
+    playbooks: playbooks(), apps: apps(), store: appStore(), base: baseUpdate(), engines: engines(), usage: usage(), clientsOn: clientsOn(), roles: roles(), skills: skills(), sandbox: sandbox(), projects: projects(), ideas: ideas(), archivedProjects: archivedProjects(), clients: clients(), archivedClients: archivedClients(), knowledge: knowledge(), proposals: proposals(read(join(MEM, 'proposals.md'))), examples: examples(), sources: sources(), lint: lint(), models: models(), maxFixLoops: MAX_FIX_LOOPS, hostBrain: HOST_BRAIN, hostDev: HOST_DEV, codeRoots: codeRoots(), watching: watching(), evolvePending: existsSync(join(MEM, '.evolve-request')),
     maxParallel: Number(setting('BRAIN_MAX_PARALLEL', 3)) || 0,
     settings: settings(),
     pending: { new: pendingProjects(), drafts: drafts(), draft: (read(join(MEM, '.draft-request')) || '').trim() || null, commit: existsSync(join(MEM, '.commit-request')) }

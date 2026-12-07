@@ -14,6 +14,7 @@ services:
       # Host paths, so the copy-paste commands the UI renders actually work in your shell.
       HOST_BRAIN: ${BRAIN:-${PWD}}
       HOST_DEV: ${DEV_DIR:-${HOME}/dev}
+      HOST_HOME: ${HOME}
       BRAIN_MAX_FIX_LOOPS: ${BRAIN_MAX_FIX_LOOPS:-3}
     volumes:
       - ${BRAIN:-${PWD}}:/brain

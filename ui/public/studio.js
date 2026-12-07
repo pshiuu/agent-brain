@@ -282,7 +282,8 @@ function newProject (preset = '') {
   const known = $('datalist'); known.id = 'code-folders'
   for (const f of [...new Set(S.projects.map(p => p.hostDir).filter(Boolean))].sort()) known.append(Object.assign(document.createElement('option'), { value: f }))
   const dirField = $('div', 'field'), dl = $('label', '', 'Code folder'); dl.htmlFor = 'code-folder'
-  dirField.append(dl, dir, known, $('span', 'tag', 'Optional. Already has code? Choose its folder. Empty makes a new one.'))
+  const tilde = f => f.replace(/^\/(Users|home)\/[^/]+/, '~')
+  dirField.append(dl, dir, known, $('span', 'tag', `Optional. Already has code? Choose its folder, inside ${(S.codeRoots || [S.hostDev]).map(tilde).join(' or ')}. Empty makes a new one.`))
   const start = $('label', 'switch'), go = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true })
   start.append(document.createTextNode('Start right away'), go)
   const create = btn('primary', 'plus', 'Create project'), msg = $('div', 'tag')

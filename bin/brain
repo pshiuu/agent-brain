@@ -2893,14 +2893,34 @@ idea_watch() {
   done
 }
 
+# Where a Studio form may name a project's code: ~/dev, and the folders BRAIN_CODE_ROOTS
+# lists (colon-separated, in system/brain.local.conf: `brain config set BRAIN_CODE_ROOTS
+# ~/frappe:~/clients`). What is named there is mounted into a sandbox and the cockpit has
+# no login, so the list is set on the host — never by the Settings page — and a root that
+# is your home or above it is ignored: it would be everything. ui/brain.mjs codeRoots.
+code_roots() { # -> one folder a line, ~/dev first
+  local r h roots; h="$(cd "$HOME" && pwd)"
+  (cd "$DEV" 2>/dev/null && pwd)
+  roots="$(setting BRAIN_CODE_ROOTS "")"
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    r="$(cd "${r/#\~/$HOME}" 2>/dev/null && pwd)" || continue
+    case "$h/" in "${r%/}"/*) continue ;; esac
+    echo "$r"
+  done <<< "${roots//:/$'\n'}"
+}
+
 # A folder the human already works in, named in a Studio form: dir.md in the staging
-# folder. Only one under ~/dev: what is named is mounted into a sandbox, and the cockpit
-# has no login. Anywhere else is a terminal's: `<command> --dir PATH`.
+# folder, inside one of the code_roots. Anywhere else is a terminal's: `<command> --dir PATH`.
 studio_dir() { # stage-dir command -> the folder, or nothing; non-zero with the reason in log
-  local st="$1" dir=""; dir="$(head -1 "$st/dir.md" 2>/dev/null | tr -d '\r' || true)"
+  local st="$1" dir="" r; dir="$(head -1 "$st/dir.md" 2>/dev/null | tr -d '\r' || true)"
   [ -n "$dir" ] || return 0
   dir="$(cd "${dir/#\~/$HOME}" 2>/dev/null && pwd)" || { echo "that folder does not exist on this machine" > "$st/log"; return 1; }
-  case "$dir/" in "$(cd "$DEV" && pwd)"/?*) echo "$dir" ;; *) echo "from the Studio a folder has to be inside $DEV — for one elsewhere: $2 --dir $dir" > "$st/log"; return 1 ;; esac
+  while IFS= read -r r; do
+    case "$dir/" in "${r%/}"/?*) echo "$dir"; return 0 ;; esac
+  done < <(code_roots)
+  echo "from the Studio a folder has to be inside $(code_roots | paste -sd: -) — allow its parent with: brain config set BRAIN_CODE_ROOTS <folder>[:<folder>…], or in a terminal: $2 --dir $dir" > "$st/log"
+  return 1
 }
 
 # The Studio's new idea (watch_new): memory/.new/<slug>/text.md is the idea in the human's
