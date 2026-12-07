@@ -650,6 +650,22 @@ export function ideas () {
 /** Write an idea down: its text is the whole request. `open` asks to start talking right
  *  away. `dir` is a folder the human already works in — under ~/dev only, the part of
  *  the Mac the cockpit sees: what is named here gets mounted into a sandbox. */
+/** A folder the human already works in, named in a Studio form: '' for none, else its host
+ *  path. Only one under ~/dev, the one tree mounted here: what is named is mounted into a
+ *  sandbox, and the cockpit has no login. `terminal(folder)` is the command for one elsewhere.
+ *  The host checks it again (studio_dir in bin/brain). */
+function devFolder (dir, terminal) {
+  let folder = String(dir || '').trim().replace(/\/+$/, '')
+  if (!folder) return ''
+  if (folder.startsWith('~/')) folder = HOST_DEV.replace(/\/[^/]+$/, '') + folder.slice(1)
+  if (!folder.startsWith('/')) folder = `${HOST_DEV}/${folder}`
+  const seen = folder.startsWith(HOST_DEV + '/') && !folder.split('/').includes('..') ? join(DEV, folder.slice(HOST_DEV.length + 1)) : null
+  if (!seen) throw new HttpError(400, `from the Studio a folder has to be inside ${HOST_DEV} — for one elsewhere, in a terminal: ${terminal(folder)}`)
+  let st = null; try { st = statSync(seen) } catch {}
+  if (!st?.isDirectory()) throw new HttpError(400, `there is no folder ${folder}`)
+  return folder
+}
+
 export function createIdea ({ text, open, dir, engine = '', model = '', effort = '' }) {
   if (open) ideaAgent(engine, model, effort)
   const t = String(text || '').trim(), slug = ideaSlug(t)
@@ -658,15 +674,7 @@ export function createIdea ({ text, open, dir, engine = '', model = '', effort =
   const st = join(NEW, slug)
   if (st !== safePath(`memory/.new/${slug}`)) throw new HttpError(400, 'bad path')
   if (existsSync(join(st, 'request')) && !existsSync(join(st, 'error'))) throw new HttpError(409, `'${slug}' is already being written down`)
-  let folder = String(dir || '').trim().replace(/\/+$/, '')
-  if (folder) {
-    if (folder.startsWith('~/')) folder = HOST_DEV.replace(/\/[^/]+$/, '') + folder.slice(1)
-    if (!folder.startsWith('/')) folder = `${HOST_DEV}/${folder}`
-    const seen = folder.startsWith(HOST_DEV + '/') && !folder.split('/').includes('..') ? join(DEV, folder.slice(HOST_DEV.length + 1)) : null
-    if (!seen) throw new HttpError(400, `from the Studio a folder has to be inside ${HOST_DEV} — for one elsewhere, in a terminal: brain idea new "<the idea>" --dir ${folder}`)
-    let st2 = null; try { st2 = statSync(seen) } catch {}
-    if (!st2?.isDirectory()) throw new HttpError(400, `there is no folder ${folder}`)
-  }
+  const folder = devFolder(dir, f => `brain idea new "<the idea>" --dir ${f}`)
   rmSync(st, { recursive: true, force: true })
   mkdirSync(st, { recursive: true })
   writeAtomic(join(st, 'text.md'), t)
@@ -2335,7 +2343,7 @@ const toSlug = s => String(s || '').trim().toLowerCase()
 /** Stage a project for `brain watch`: memory/.new/<slug>/request plus the brief with the
  *  form's answers under their headings, exactly as fill_brief writes them. The project
  *  itself appears when the host has run `brain new`, a tick later. */
-export function createProject ({ playbook, name, client = '', values = {}, files = {}, brief = {}, then = '' }) {
+export function createProject ({ playbook, name, client = '', values = {}, files = {}, brief = {}, then = '', dir = '' }) {
   const slug = toSlug(name)
   if (!PLAYBOOK_NAME.test(slug)) throw new HttpError(400, `'${name}' does not make a usable project name — letters, digits and dashes, up to 40`)
   if (!existsSync(join(playbookDir(playbook), 'phases'))) throw new HttpError(404, `no playbook '${playbook}'`)
@@ -2347,6 +2355,8 @@ export function createProject ({ playbook, name, client = '', values = {}, files
   const st = join(NEW, slug)
   if (st !== safePath(`memory/.new/${slug}`)) throw new HttpError(400, 'bad project path')
   if (existsSync(join(st, 'request')) && !existsSync(join(st, 'error'))) throw new HttpError(409, `'${slug}' is already being created`)
+  // The code folder: one it already has (a site that runs, a repo), or ~/dev/<name> made new.
+  const folder = devFolder(dir, f => `brain new ${playbook} ${slug} --dir ${f}`)
 
   // The answers, every one checked before anything is written.
   const inputs = askedInputs(playbook)
@@ -2381,6 +2391,7 @@ export function createProject ({ playbook, name, client = '', values = {}, files
   for (const e of ls(st)) if (e.name !== 'sources') rmSync(join(st, e.name), { recursive: true, force: true })
   mkdirSync(st, { recursive: true })
   writeAtomic(join(st, 'brief.md'), text)
+  if (folder) writeAtomic(join(st, 'dir.md'), folder)
   if (then) writeAtomic(join(st, 'then'), then + '\n')
   // Last: `request` is what the watcher acts on, so everything else is in place first.
   writeAtomic(join(st, 'request'), `${playbook} ${slug}${cl ? ' ' + cl : ''}\n`)

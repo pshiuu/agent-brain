@@ -275,6 +275,14 @@ function newProject (preset = '') {
   name.addEventListener('input', () => { named = !!name.value })
   const nameField = $('div', 'field'), nl = $('label', '', 'Short name'); nl.htmlFor = 'short-name'
   nameField.append(nl, name, $('span', 'tag', 'Filled in from the first answer. It names the project\'s folder.'))
+  // Code that exists already — a site that runs, a repo — is worked on where it is. The
+  // folders other projects use are offered; empty makes a new one named after the project.
+  const dir = $('input'); dir.type = 'text'; dir.id = 'code-folder'; dir.setAttribute('list', 'code-folders')
+  dir.placeholder = `${S.hostDev.replace(/^\/(Users|home)\/[^/]+/, '~')}/<short name>`
+  const known = $('datalist'); known.id = 'code-folders'
+  for (const f of [...new Set(S.projects.map(p => p.hostDir).filter(Boolean))].sort()) known.append(Object.assign(document.createElement('option'), { value: f }))
+  const dirField = $('div', 'field'), dl = $('label', '', 'Code folder'); dl.htmlFor = 'code-folder'
+  dirField.append(dl, dir, known, $('span', 'tag', 'Optional. Already has code? Choose its folder. Empty makes a new one.'))
   const start = $('label', 'switch'), go = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true })
   start.append(document.createTextNode('Start right away'), go)
   const create = btn('primary', 'plus', 'Create project'), msg = $('div', 'tag')
@@ -286,7 +294,7 @@ function newProject (preset = '') {
     return [ph[0] && `It begins with ${human(ph[0].phase).toLowerCase()}.`,
       yours.length === 1 ? 'You review it once, before it is done.' : yours.length ? `You review it ${yours.length} times: ${yours.join(', then ')}.` : ''].filter(Boolean).join(' ')
   }
-  const summary = card('Ready to start', plan(), null, pad(nameField, start, create, msg))
+  const summary = card('Ready to start', plan(), null, pad(nameField, dirField, start, create, msg))
   summary.classList.add('side-card')
   side.append(summary)
 
@@ -350,7 +358,7 @@ function newProject (preset = '') {
     create.disabled = true
     try {
       const r = await submitProject({
-        playbook, name: name.value, client: cl, projectForm: briefForm, clientForm,
+        playbook, name: name.value, client: cl, dir: dir.value, projectForm: briefForm, clientForm,
         brief: Object.fromEntries(extras.map(t => [t.dataset.heading, t.value])), then: go.checked ? 'auto' : ''
       }, m => { msg.textContent = m })
       delete form.dataset.keep

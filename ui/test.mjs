@@ -780,6 +780,13 @@ it('stages a project for brain watch with the brief answers under their headings
   throws(() => b.createProject({ playbook: 'seo', name: '!!!' }), /usable project name/)
   throws(() => b.createProject({ playbook: 'seo', name: 'ok', then: 'rm' }), /not a brain command/)
   b.discardPending('heat-pump-cost'); assert.ok(!existsSync(st))
+  mkdirSync(join(FIX, 'dev/running-site'), { recursive: true })
+  b.createProject({ playbook: 'seo', name: 'on-site', dir: '~/dev/running-site' })
+  assert.equal(readFileSync(join(FIX, 'memory/.new/on-site/dir.md'), 'utf8').trim(), '/Users/x/dev/running-site', 'a code folder that exists already is handed over as a host path')
+  throws(() => b.createProject({ playbook: 'seo', name: 'off-site', dir: '/etc' }), /brain new seo off-site --dir \/etc/)
+  throws(() => b.createProject({ playbook: 'seo', name: 'off-site', dir: 'no-such-folder-xyz' }), /there is no folder/)
+  assert.ok(!existsSync(join(FIX, 'memory/.new/off-site')), 'a refused folder stages nothing')
+  b.discardPending('on-site')
   rmSync(join(FIX, 'system/playbooks/seo'), { recursive: true })
 })
 it('the Run button leaves the request a verdict does, and refuses a busy project', () => {

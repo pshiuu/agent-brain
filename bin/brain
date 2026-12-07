@@ -821,7 +821,7 @@ build_engine() { # engine
     info "$img is already loaded in sbx"; return 0
   fi
   info "building $img ($(engine_label "$engine"))"
-  docker build --build-arg BASE="$(engine_base "$engine")" -t "$img" "$BRAIN/templates" || die "could not build $img"
+  docker build --build-arg BASE="$(engine_base "$engine")" --label "agent-brain.home=$BRAIN" -t "$img" "$BRAIN/templates" || die "could not build $img"
   if [ "$SANDBOX_DRIVER" = docker ]; then      # the Docker driver runs it from Docker's own store
     [ "$(uname -s)" = Darwin ] || agent_uid "$img" "$(id -u)" || die "could not give the agent in $img your user id"
     return 0
@@ -848,12 +848,26 @@ USER agent
 EOF
 }
 
+# A rebuild tags a new image and keeps the old one, 5 GB an agent. Drop this brain's older
+# tags (another brain on this machine labels its own); docker refuses one a sandbox still
+# runs on, which is right: it goes when that sandbox does (project_sandboxes_drop).
+old_images_drop() {
+  command -v docker >/dev/null 2>&1 || return 0
+  local e img
+  for e in $(engines_known); do
+    for img in $(docker images --filter "label=agent-brain.home=$BRAIN" --format '{{.Repository}}:{{.Tag}}' "brain-$e" 2>/dev/null); do
+      [ "$img" = "brain-$e:$TPL_VERSION" ] || { docker rmi "$img" >/dev/null 2>&1 && info "removed the old image $img"; } || true
+    done
+  done
+}
+
 cmd_init() {
   command -v sbx >/dev/null || die "sbx not found"
   command -v docker >/dev/null || die "docker not found (building templates needs Docker, see docs/setup.md)"
   [ -n "$(engines_on)" ] || die "no agents chosen — BRAIN_ENGINES in system/brain.local.conf names none of system/engines.conf ($(engines_known | tr '\n' ' '))"
   local engine
   for engine in $(engines_on); do build_engine "$engine"; done
+  old_images_drop
   cmd_sync_skills
   cmd_sync_sandbox
   if ! git -C "$BRAIN" rev-parse --git-dir >/dev/null 2>&1; then
@@ -2392,7 +2406,8 @@ send_back() { # phase rejected|reopened item...
 # two that exist, because it comes from a web server and names a command.
 # The cockpit's staged projects. It cannot run `brain new` (no brain, no sbx, and ~/dev is
 # mounted read-only in its container), so it writes memory/.new/<slug>/request — one line,
-# `<playbook> <slug> [client]` — plus the brief it filled in, and this makes the project
+# `<playbook> <slug> [client]` — plus the brief it filled in and, for code that exists
+# already, dir.md (studio_dir), and this makes the project
 # exactly as `brain new` would from the terminal. A failure stays in the folder as
 # `error`, which the cockpit shows, instead of being retried every two seconds.
 watch_new() {
@@ -2421,8 +2436,12 @@ watch_new() {
       else echo "the $app app cannot create a $pb from the Studio" > "$st/error"; fi
       continue
     fi
-    info "creating project $slug from $pb"
-    if (cd "$BRAIN" && BRAIN_NONINTERACTIVE=1 cmd_new "$pb" "$slug" ${client:+--client "$client"}) > "$st/log" 2>&1; then
+    local dir
+    if ! dir="$(studio_dir "$st" "brain new $pb $slug")"; then
+      cp "$st/log" "$st/error"; info "could not create $slug: $(tail -1 "$st/error")"; continue
+    fi
+    info "creating project $slug from $pb${dir:+ in $dir}"
+    if (cd "$BRAIN" && BRAIN_NONINTERACTIVE=1 cmd_new "$pb" "$slug" ${client:+--client "$client"} ${dir:+--dir "$dir"}) > "$st/log" 2>&1; then
       [ -f "$st/brief.md" ] && mv "$st/brief.md" "$MEM/projects/$slug/brief.md"
       # Files the form uploaded before the project existed; the brief already names them.
       if [ -d "$st/sources" ]; then
@@ -2488,6 +2507,7 @@ project_sandboxes_drop() { # project -> its sandbox on every engine, removed
     s="$1-$e"
     case "$have" in *" $s "*) sbx rm --force "$s" >/dev/null 2>&1 && info "removed the sandbox $s" || info "could not remove the sandbox $s — sbx rm --force $s" ;; esac
   done
+  old_images_drop
 }
 project_pages() { # project -> the knowledge pages only its record backs: every projects/ citation is its own
   local f cites
@@ -2873,20 +2893,23 @@ idea_watch() {
   done
 }
 
+# A folder the human already works in, named in a Studio form: dir.md in the staging
+# folder. Only one under ~/dev: what is named is mounted into a sandbox, and the cockpit
+# has no login. Anywhere else is a terminal's: `<command> --dir PATH`.
+studio_dir() { # stage-dir command -> the folder, or nothing; non-zero with the reason in log
+  local st="$1" dir=""; dir="$(head -1 "$st/dir.md" 2>/dev/null | tr -d '\r' || true)"
+  [ -n "$dir" ] || return 0
+  dir="$(cd "${dir/#\~/$HOME}" 2>/dev/null && pwd)" || { echo "that folder does not exist on this machine" > "$st/log"; return 1; }
+  case "$dir/" in "$(cd "$DEV" && pwd)"/?*) echo "$dir" ;; *) echo "from the Studio a folder has to be inside $DEV — for one elsewhere: $2 --dir $dir" > "$st/log"; return 1 ;; esac
+}
+
 # The Studio's new idea (watch_new): memory/.new/<slug>/text.md is the idea in the human's
 # words, and open.md there asks to start talking right away.
 idea_studio_new() { # slug stage-dir
   local slug="$1" st="$2" text
   text="$(cat "$st/text.md" 2>/dev/null || true)"
   [ -n "$text" ] || { echo "an idea needs at least a line" > "$st/log"; return 1; }
-  # A folder the human already works in. From the Studio only one under ~/dev: what is
-  # named here is mounted into a sandbox, and the cockpit has no login. Anywhere else
-  # is a terminal's: brain idea new "<text>" --dir PATH.
-  local dir=""; dir="$(head -1 "$st/dir.md" 2>/dev/null | tr -d '\r' || true)"
-  if [ -n "$dir" ]; then
-    dir="$(cd "${dir/#\~/$HOME}" 2>/dev/null && pwd)" || { echo "that folder does not exist on this Mac" > "$st/log"; return 1; }
-    case "$dir/" in "$(cd "$DEV" && pwd)"/?*) ;; *) echo "from the Studio a folder has to be inside $DEV — for one elsewhere: brain idea new \"<text>\" --dir $dir" > "$st/log"; return 1 ;; esac
-  fi
+  local dir; dir="$(studio_dir "$st" 'brain idea new "<text>"')" || return 1
   info "writing down the idea $slug"
   (BRAIN_NONINTERACTIVE=1 idea_new "$text" --name "$slug" ${dir:+--dir "$dir"}) > "$st/log" 2>&1 || return 1
   # open.md is the wish to start talking, and may name the agent for it: `open <engine>

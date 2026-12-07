@@ -557,6 +557,13 @@ mkdir -p "$MEM/.new/boom"; printf 'testbook boom\n' > "$MEM/.new/boom/request"; 
 is "$(cat "$MEM/.new/boom/error")" "brain: boom" "a refusal is kept for the cockpit to show"
 cmd_new() { echo retried > "$T/new-args"; }; watch_new
 denies "and not retried every tick" test -f "$T/new-args"
+cmd_new() { echo "$*" > "$T/new-args"; }
+mkdir -p "$DEV/running-site" "$T/elsewhere" "$MEM/.new/onsite" "$MEM/.new/offsite"
+printf 'testbook onsite\n' > "$MEM/.new/onsite/request"; echo "$DEV/running-site" > "$MEM/.new/onsite/dir.md"; watch_new
+is "$(cat "$T/new-args")" "testbook onsite --dir $(cd "$DEV/running-site" && pwd)" "a folder the form named is where the project works"
+rm -f "$T/new-args"; printf 'testbook offsite\n' > "$MEM/.new/offsite/request"; echo "$T/elsewhere" > "$MEM/.new/offsite/dir.md"; watch_new
+has "$(cat "$MEM/.new/offsite/error")" "brain new testbook offsite --dir" "one outside ~/dev is refused, with the command that does it"
+denies "and never reaches brain new" test -f "$T/new-args"
 
 section "brain watch — files the form uploaded move in with the project"
 cmd_new() { mkdir -p "$MEM/projects/$2/phases"; printf 'PLAYBOOK=%s\nPROJECT_DIR=%s\n' "$1" "$T/dev/$2" > "$MEM/projects/$2/project.env"; }

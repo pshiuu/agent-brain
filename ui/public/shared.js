@@ -313,7 +313,7 @@ function articleBlock (p, { intro = true } = {}) {
 /* Start a project the way both front ends do: the client's answers and files into its
    profile first (every project for that client reuses them), then this project's files
    into staging, then the request — the last write, which is what `brain watch` acts on. */
-async function submitProject ({ playbook, name, client = '', projectForm = null, clientForm = null, brief = {}, then = '' }, status = () => {}) {
+async function submitProject ({ playbook, name, client = '', projectForm = null, clientForm = null, brief = {}, then = '', dir = '' }, status = () => {}) {
   if (clientForm) {
     status('saving the client')
     await api('/api/client-inputs', { method: 'POST', body: { client, playbook, values: clientForm.values() } })
@@ -327,7 +327,7 @@ async function submitProject ({ playbook, name, client = '', projectForm = null,
     for (const f of picked) { status(`uploading ${f.name}`); files[input].push((await upload(f, { staged: slug })).name) }
   }
   status('starting')
-  return api('/api/project', { method: 'POST', body: { playbook, name, client, then, values: projectForm?.values() || {}, files, brief } })
+  return api('/api/project', { method: 'POST', body: { playbook, name, client, then, dir, values: projectForm?.values() || {}, files, brief } })
 }
 
 
