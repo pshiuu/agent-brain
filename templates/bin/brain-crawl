@@ -3,11 +3,15 @@
 #
 #   brain-crawl <url> [<url>...]         one file per URL under crawl/
 #   brain-crawl --sitemap <sitemap-url>  every <loc> in the sitemap
+#   brain-crawl --deep <url> [<max>]     <url> and the pages it links to on its own site,
+#                                        breadth first, at most <max> pages (default 50)
+#   brain-crawl --run <script.py> [...]  a Python script with crawl4ai importable, for
+#                                        structured output (products, images): web-crawl skill
 #
 # Not in the template image on purpose: crawl4ai is ~730 MB, mostly scipy, litellm and
 # a second Playwright, and most projects never crawl anything.
 set -euo pipefail
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH" CRAWL4AI_NO_CLOUD_NOTICE=1
 out="${BRAIN_CRAWL_OUT:-crawl}"
 
 command -v crwl >/dev/null || {
@@ -27,6 +31,44 @@ pw=("$(uv tool dir)/crawl4ai/bin/playwright")
   exit 1
 }
 
+py="$(uv tool dir)/crawl4ai/bin/python"
+mkdir -p "$out"
+
+if [ "${1:-}" = "--run" ]; then
+  [ -n "${2:-}" ] || { echo "usage: brain-crawl --run <script.py> [args]" >&2; exit 1; }
+  shift; exec "$py" "$@"
+fi
+
+if [ "${1:-}" = "--deep" ]; then
+  [ -n "${2:-}" ] || { echo "usage: brain-crawl --deep <url> [<max-pages>]" >&2; exit 1; }
+  echo "▸ following links from $2, at most ${3:-50} pages" >&2
+  # Same file names as the loop below, so a deep crawl and a URL crawl share crawl/.
+  exec "$py" - "$2" "${3:-50}" "$out" <<'PY'
+import asyncio, re, sys
+from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig
+from crawl4ai.deep_crawling import BFSDeepCrawlStrategy
+
+url, most, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+name = lambda u: re.sub(r"[^A-Za-z0-9._-]", "_", re.sub(r"^https?://", "", u).rstrip("/"))
+
+async def main():
+    cfg = CrawlerRunConfig(verbose=False, stream=True,
+                           deep_crawl_strategy=BFSDeepCrawlStrategy(max_depth=20, max_pages=most))
+    async with AsyncWebCrawler(config=BrowserConfig(verbose=False)) as crawler:
+        async for r in await crawler.arun(url, config=cfg):
+            md = r.markdown.raw_markdown if r.success and r.markdown else ""
+            if md.strip():
+                open(f"{out}/{name(r.url)}.md", "w").write(md)
+                print(f"  ✓ {r.url:<60} {md.count(chr(10))} lines")
+            else:
+                print(f"  ✗ {r.url:<60} nothing extracted")
+                print(f"      {r.error_message}", file=sys.stderr)
+
+asyncio.run(main())
+print(f"▸ markdown in {out}/ — cite the file, never a page you did not crawl", file=sys.stderr)
+PY
+fi
+
 urls=()
 if [ "${1:-}" = "--sitemap" ]; then
   [ -n "${2:-}" ] || { echo "usage: brain-crawl --sitemap <sitemap-url>" >&2; exit 1; }
@@ -35,11 +77,10 @@ if [ "${1:-}" = "--sitemap" ]; then
     curl -fsSL "$2" | grep -o '<loc>[^<]*</loc>' | sed 's|</\{0,1\}loc>||g')
   echo "▸ ${#urls[@]} urls in the sitemap" >&2
 else
-  [ $# -gt 0 ] || { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1; }
+  [ $# -gt 0 ] || { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1; }
   urls=("$@")
 fi
 
-mkdir -p "$out"
 err="$(mktemp)"; trap 'rm -f "$err"' EXIT
 for u in "${urls[@]}"; do
   # One file per URL, named for its path, so a re-crawl overwrites rather than piles up.

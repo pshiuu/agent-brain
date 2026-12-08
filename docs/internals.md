@@ -111,9 +111,15 @@ still exist. Transcript collection remains best effort.
 ```bash
 brain-crawl https://old-site.example/about
 brain-crawl --sitemap https://old-site.example/sitemap.xml
+brain-crawl --deep https://old-site.example/ 50     # and the pages it links to, ≤ 50
+brain-crawl --run crawl/products.py                 # a script with crawl4ai importable
 ```
 
-One file per URL under `crawl/`. The script ships in the template; crawl4ai does not.
+One file per URL under `crawl/`. `--run` is for structured records (every product of a
+shop, with price and image URLs, as JSON in the format you asked for): the agent reads
+one product page, writes a crawl4ai script for that site and runs it. The `web-crawl`
+skill has the recipe. Ask for it in plain words, e.g. `brain idea "every product on
+https://shop.example as JSON: name, price, sku, all image URLs"`. The script ships in the template; crawl4ai does not.
 The first `brain-crawl` in a sandbox installs it there (~20 s, ~730 MB — mostly scipy,
 litellm and a second Playwright), and it lives and dies with that sandbox. It reuses
 the Chromium the image already has, so no browser is downloaded again.
