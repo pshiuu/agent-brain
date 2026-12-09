@@ -443,6 +443,17 @@ MAX_RUNS=2; SCRIPTED=(done:one done:two done:gate done:three)
 is "$(run_auto)" "3" "run ceiling reached"
 MAX_RUNS=50
 
+section "cmd_auto — a finished project's sandbox goes, unless brain up still serves it"
+printf 'claude x x x x\n' > "$SYS/engines.conf"
+sbx() { case "$1" in ls) printf 'NAME\n%s-claude\n' "$PROJECT" ;; rm) echo "$3" >> "$T/sbx-rm" ;; esac; return 0; }
+rm -f "$T/sbx-rm"; SCRIPTED=(done:one done:two done:gate done:three); run_auto >/dev/null
+is "$(cat "$T/sbx-rm" 2>/dev/null)" "$PROJECT-claude" "complete: its sandbox is removed"
+rm -f "$T/sbx-rm"; PORTS=3000:3000; run_auto >/dev/null
+is "$(cat "$T/sbx-rm" 2>/dev/null)" "" "complete with PORTS: kept for brain up"
+rm -f "$T/sbx-rm"; unset PORTS; SCRIPTED=(notdone); run_auto >/dev/null
+is "$(cat "$T/sbx-rm" 2>/dev/null)" "" "not complete: kept"
+rm -f "$SYS/engines.conf" "$T/sbx-rm"; sbx() { [ "${1:-}" = "stop" ] && echo "${2:-}" > "$T/stopped"; return 0; }
+
 section "cmd_auto — a human gate waits instead of exiting"
 GATE_PHASE="gate"
 SCRIPTED=(done:one done:two gate done:three)

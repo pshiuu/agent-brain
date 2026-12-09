@@ -28,6 +28,11 @@ is for.
 The data lives in Docker volumes inside the sandbox, so it survives `sbx stop` and every
 phase. It does not survive `sbx rm` — deleting a project's sandbox deletes its database.
 
+A project without `PORTS` loses its sandbox when its playbook completes: nothing runs in it
+again, and under the Docker driver each sandbox holds a network, of the 30 or so Docker has
+room for, until it is removed. A reopen builds a fresh one. A project with `PORTS` keeps its
+sandbox, and so its database, for `brain up` until it is archived.
+
 `--effort` values are per model: Claude takes the ones in `claude --help`, Codex the
 ones in its own catalog. Leaving it unset passes no flag at all. brain rejects a value
 neither engine has, because nothing downstream would: Claude warns and falls back to

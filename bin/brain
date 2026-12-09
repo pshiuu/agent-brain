@@ -568,7 +568,7 @@ ensure_sandbox() { # engine -> sets SANDBOX
     sbx create --name "$SANDBOX" -t "brain-$engine:$TPL_VERSION" ${mcp_args[@]+"${mcp_args[@]}"} \
       -e BRAIN_SYSTEM="$SYS" -e BRAIN_MEMORY="$MEM" \
       -e BRAIN_PROJECT="$PROJECT" -e BRAIN_ENGINE="$engine" \
-      "$engine" "${mounts[@]}"
+      "$engine" "${mounts[@]}" || { info "could not create the sandbox $SANDBOX — the reason is above"; return 1; }
     # Mounted at create time, as extra workspaces: `sbx create` takes the HOST:ro form,
     # while `sbx mount` wants HOST:CTR_TARGET:ro and reads a bare "ro" as the target.
     # Create-time also means a failure leaves no sandbox at all, instead of one that
@@ -725,7 +725,8 @@ launch() { # engine model effort prompt [role] [resume]
     [ "$efforts" != - ] || die "$engine has no reasoning effort setting — leave the column empty for this role"
     case ",$efforts," in *",$effort,"*) ;; *) die "unknown effort '$effort' for $engine — $(echo "$efforts" | tr ',' ' '). Left unchecked the CLI ignores it and the phase runs at default effort." ;; esac ;;
   esac
-  ensure_sandbox "$engine"
+  # Not a die: a phase run has its record open, and a failure here must close it as one.
+  ensure_sandbox "$engine" || return 1
   ensure_skills
   local margs=()
   while IFS= read -r a; do [ -n "$a" ] && margs+=("$a"); done < <(model_args "$engine" "$model" "$effort")
@@ -1932,7 +1933,7 @@ cmd_run() {
     esac
   done
   [ -n "$phase" ] || phase="$(next_phase)"
-  [ -n "$phase" ] || { info "playbook complete for $PROJECT — learn from it: brain playbook analyse $PLAYBOOK"; return 1; }
+  [ -n "$phase" ] || { info "playbook complete for $PROJECT — learn from it: brain playbook analyse $PLAYBOOK"; finished_sandboxes_drop; return 1; }
   local role fix_role
   role="$(phase_field "$phase" 2)"
   fix_role="$(phase_field "$phase" 3)"
@@ -2211,6 +2212,7 @@ cmd_auto() {
     if [ -z "$before" ]; then
       info "playbook complete — learn from this run: brain playbook analyse $PLAYBOOK"
       notify "brain: $PROJECT finished the $PLAYBOOK playbook"
+      finished_sandboxes_drop
       return 0
     fi
     if [ "$MAX_RUNS" -gt 0 ] && [ "$runs" -ge "$MAX_RUNS" ]; then
@@ -2509,6 +2511,13 @@ project_sandboxes_drop() { # project -> its sandbox on every engine, removed
   done
   old_images_drop
 }
+# A finished project's sandbox goes when its playbook completes: nothing runs in it again,
+# and under the Docker driver it holds a network until it is removed, of the 30 or so
+# Docker has room for, so finished ones left behind stop the next sandbox being made.
+# The record stays and stays done; a reopen builds a fresh sandbox. Not a project with
+# PORTS: `brain up` still serves its site and dev database from the sandbox, so that one
+# goes when the project is archived.
+finished_sandboxes_drop() { [ -n "${PORTS:-}" ] || project_sandboxes_drop "$PROJECT"; }
 project_pages() { # project -> the knowledge pages only its record backs: every projects/ citation is its own
   local f cites
   for f in "$MEM"/knowledge/*.md; do

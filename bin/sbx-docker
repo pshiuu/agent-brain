@@ -168,7 +168,8 @@ cmd_create() {
   local c n rt=(); c="$(ctr "$name")"; n="$(net "$name")"
   exists "$c" && die "sandbox '$name' exists"
   [ -n "${BRAIN_DOCKER_RUNTIME:-}" ] && rt=(--runtime "$BRAIN_DOCKER_RUNTIME")
-  docker network inspect "$n" >/dev/null 2>&1 || docker network create --internal --label "agent-brain.sandbox=$name" "$n" >/dev/null || die "could not create its network"
+  docker network inspect "$n" >/dev/null 2>&1 || docker network create --internal --label "agent-brain.sandbox=$name" "$n" >/dev/null \
+    || die "could not create its network. If Docker says its address pools are used up: every sandbox has a network of its own until it is removed, so archive finished projects (brain project archive <name>) or remove networks nothing uses (docker network prune)"
   local px=http://brain-egress:3128 nop=localhost,127.0.0.1,::1,brain-egress
   docker create --name "$c" --hostname "$name" --network "$n" ${rt[@]+"${rt[@]}"} \
     --label "agent-brain.sandbox=$name" --label "agent-brain.workspace=$first" --label "agent-brain.agent=$agent" \
